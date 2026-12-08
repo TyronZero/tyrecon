@@ -132,8 +132,9 @@ func TestUpdateRefusesWithoutAnIndependentHashOrWithAWrongOne(t *testing.T) {
 	archive, hash := buildPackage(t, pkgSpec{})
 	target := installed(t)
 	o := opts(archive, "", target)
-	if _, err := runUpdate(o); err == nil || !strings.Contains(err.Error(), "--sha256") {
-		t.Fatalf("it must ask for a hash, got %v", err)
+	o.Provenance = func(string) error { return fmt.Errorf("atestación inválida") }
+	if _, err := runUpdate(o); err == nil || !strings.Contains(err.Error(), "atestación inválida") {
+		t.Fatalf("it must reject a package without trusted provenance, got %v", err)
 	}
 	wrong := strings.Repeat("a", 64)
 	if _, err := runUpdate(opts(archive, wrong, target)); err == nil || !strings.Contains(err.Error(), "no coincide") {
@@ -145,15 +146,88 @@ func TestUpdateRefusesWithoutAnIndependentHashOrWithAWrongOne(t *testing.T) {
 	if content(t, target) != "old binary" {
 		t.Fatal("a refused update must not touch the installed binary")
 	}
-	// a checksums file next to the archive is accepted, and must name this archive
+	// A checksum shipped next to a substituted archive cannot establish its origin.
 	dir := filepath.Dir(archive)
 	_ = os.WriteFile(filepath.Join(dir, "checksums.sha256"), []byte(hash+"  "+filepath.Base(archive)+"\n"), 0o600)
-	if _, err := runUpdate(opts(archive, "", target)); err != nil {
-		t.Fatalf("checksums file: %v", err)
+	if _, err := runUpdate(o); err == nil {
+		t.Fatal("an adjacent checksum alone must not authorize an update")
 	}
-	_ = os.WriteFile(filepath.Join(dir, "checksums.sha256"), []byte(hash+"  other.tar.gz\n"), 0o600)
-	if _, err := runUpdate(opts(archive, "", installed(t))); err == nil {
-		t.Fatal("a checksums file without a line for this package must be refused")
+	if content(t, target) != "old binary" {
+		t.Fatal("an untrusted package changed the installed binary")
+	}
+}
+
+func TestUpdateAcceptsAttestedPackageWithoutManualHash(t *testing.T) {
+	archive, _ := buildPackage(t, pkgSpec{})
+	target := installed(t)
+	o := opts(archive, "", target)
+	o.Provenance = func(string) error { return nil }
+	res, err := runUpdate(o)
+	if err != nil || !res.Replaced || content(t, target+".old") != "old binary" {
+		t.Fatalf("attested update: %+v %v", res, err)
+	}
+}
+
+func TestUpdateRefusesWrongChecksumEvenWithAttestation(t *testing.T) {
+	archive, _ := buildPackage(t, pkgSpec{})
+	target := installed(t)
+	sums := filepath.Join(t.TempDir(), "checksums.sha256")
+	if err := os.WriteFile(sums, []byte(strings.Repeat("a", 64)+"  "+filepath.Base(archive)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o := opts(archive, "", target)
+	o.Checksums = sums
+	o.Provenance = func(string) error { return nil }
+	if _, err := runUpdate(o); err == nil || !strings.Contains(err.Error(), "no coincide") {
+		t.Fatalf("wrong checksum: %v", err)
+	}
+	if content(t, target) != "old binary" {
+		t.Fatal("failed integrity check changed installed binary")
+	}
+}
+
+func TestAttestationPinsRepositoryWorkflowAndTag(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell executable to inspect the gh command")
+	}
+	dir := t.TempDir()
+	log := filepath.Join(dir, "arguments")
+	script := filepath.Join(dir, "gh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$TYRECON_TEST_GH_ARGS\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("TYRECON_TEST_GH_ARGS", log)
+	archive := filepath.Join(dir, "tyrecon_0.2.0_linux_amd64.tar.gz")
+	if err := verifyAttestation(archive); err != nil {
+		t.Fatal(err)
+	}
+	want := "attestation\nverify\n" + archive + "\n--repo\nTyronZero/tyrecon\n--signer-workflow\nTyronZero/tyrecon/.github/workflows/release.yml\n--source-ref\nrefs/tags/v0.2.0\n"
+	if got := content(t, log); got != want {
+		t.Fatalf("unexpected provenance policy:\n%s", got)
+	}
+}
+
+func TestUpdateUsesTheSameArchiveAfterProvenanceVerification(t *testing.T) {
+	archive, _ := buildPackage(t, pkgSpec{})
+	other, _ := buildPackage(t, pkgSpec{binary: []byte("#!/bin/sh\necho \"tyrecon 0.2.0 | Changed\"\n")})
+	target := installed(t)
+	o := opts(archive, "", target)
+	o.Provenance = func(verified string) error {
+		if verified == archive {
+			t.Error("verification must use a private package snapshot")
+		}
+		data, err := os.ReadFile(other)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(archive, data, 0o600)
+	}
+	if _, err := runUpdate(o); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(content(t, target), "Changed") {
+		t.Fatal("installed bytes differ from the archive authenticated by provenance")
 	}
 }
 
