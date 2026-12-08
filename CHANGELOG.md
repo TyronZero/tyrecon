@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Security: HTTPS verifies certificates by default. If verification fails, a bounded diagnostic request keeps the fingerprint but marks certificate and content as unverified; content-derived findings are informational and discovered names retain their provenance. Release packages will use v0.1.1 after merge and tagged CI verification.
 - CI: CodeQL (security-extended) and dependency review, both pinned by commit and active once the repository is public; `govulncheck` and a single `ci-ok` gate on every pull request.
 - Report folders always carry the time: `<first-name>-<date>-<HHMM>-<domain>`. A report is now four files (`report.pdf`, `report.html`, `inventory.csv`, `results.json`); the Markdown copy, `subdomains.txt`, `scan.log`, per-name evidence files, manifest and checksums were dropped as duplicates.
 - Scan status `completo con avisos` when some public sources fail but others work; `parcial` is kept for all sources failing or names left unchecked.

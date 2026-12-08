@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -42,10 +43,30 @@ func publicOnlyClient() *http.Client {
 	}}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.Proxy = nil
-	// The fingerprint must work on hosts with bad certificates; trust is judged in fetchWeb.
-	tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec
 	tr.DialContext = dialer.DialContext
 	return &http.Client{Transport: tr}
+}
+
+// diagnosticTLSClient keeps the caller's dial restrictions but sends no cookies
+// and accepts an invalid certificate only after a verified request failed for
+// that reason. Its response must be marked untrusted by fetchWeb.
+func diagnosticTLSClient(client *http.Client) *http.Client {
+	tr, ok := client.Transport.(*http.Transport)
+	if !ok {
+		return nil
+	}
+	copy := *client
+	copy.Jar = nil
+	copy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	clone := tr.Clone()
+	if clone.TLSClientConfig == nil {
+		clone.TLSClientConfig = &tls.Config{}
+	} else {
+		clone.TLSClientConfig = clone.TLSClientConfig.Clone()
+	}
+	clone.TLSClientConfig.InsecureSkipVerify = true //nolint:gosec -- diagnostic response is marked untrusted
+	copy.Transport = clone
+	return &copy
 }
 
 func IsPublicIP(ip netip.Addr) bool {
@@ -127,6 +148,9 @@ func verifyCert(cs *tls.ConnectionState, host string) string {
 // scope is the registrable domain used to harvest in-scope names from the response.
 func fetchWeb(ctx context.Context, client *http.Client, ep webEndpoint, host, scope string) WebCheck {
 	check := WebCheck{Scheme: ep.scheme, Port: ep.port}
+	safeClient := *client
+	safeClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	usedClient := &safeClient
 	base := ep.scheme + "://" + host
 	if !ep.isDefault() {
 		base += ":" + strconv.Itoa(ep.port)
@@ -143,7 +167,27 @@ func fetchWeb(ctx context.Context, client *http.Client, ep webEndpoint, host, sc
 		check.Error = err.Error()
 		return check
 	}
-	resp, err := client.Do(req)
+	resp, err := usedClient.Do(req)
+	if err != nil && ep.scheme == "https" {
+		var certErr *tls.CertificateVerificationError
+		if errors.As(err, &certErr) {
+			if diagnostic := diagnosticTLSClient(usedClient); diagnostic != nil {
+				defer diagnostic.CloseIdleConnections()
+				// Client.Do may add Jar cookies to req. Build a fresh request so
+				// the diagnostic connection cannot inherit any credentials.
+				probe, requestErr := http.NewRequestWithContext(ctx, http.MethodGet, base+"/", nil)
+				if requestErr != nil {
+					check.Error = requestErr.Error()
+					return check
+				}
+				resp, err = diagnostic.Do(probe)
+				if err == nil {
+					usedClient = diagnostic
+					check.CertError = clean(certErr.Error(), 160)
+				}
+			}
+		}
+	}
 	if err != nil {
 		check.Error = err.Error()
 		return check
@@ -154,7 +198,9 @@ func fetchWeb(ctx context.Context, client *http.Client, ep webEndpoint, host, sc
 	check.Location = clean(resp.Header.Get("Location"), 200)
 	if resp.TLS != nil {
 		check.TLSVersion = tlsVersion(resp.TLS.Version)
-		check.CertError = verifyCert(resp.TLS, host)
+		if check.CertError == "" && len(resp.TLS.VerifiedChains) == 0 {
+			check.CertError = verifyCert(resp.TLS, host)
+		}
 		if len(resp.TLS.PeerCertificates) > 0 {
 			cert := resp.TLS.PeerCertificates[0]
 			check.CertNotAfter = cert.NotAfter
@@ -186,7 +232,7 @@ func fetchWeb(ctx context.Context, client *http.Client, ep webEndpoint, host, sc
 		text := string(body) + " " + resp.Header.Get("Location") + " " + resp.Header.Get("Content-Security-Policy") +
 			" " + resp.Header.Get("Link") + " " + resp.Header.Get("Access-Control-Allow-Origin") + " " + strings.Join(resp.Header.Values("Set-Cookie"), " ")
 		if ep.isDefault() {
-			text += " " + fetchScripts(ctx, client, base, host, body)
+			text += " " + fetchScripts(ctx, usedClient, base, host, body)
 		}
 		check.Hosts = harvestHosts(text, scope)
 	}

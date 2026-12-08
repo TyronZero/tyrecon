@@ -18,7 +18,7 @@ class NativePackageTest(unittest.TestCase):
     def test_current_platform_archive_installs_and_runs(self):
         system = {'Linux': 'linux', 'Darwin': 'darwin', 'Windows': 'windows'}[platform.system()]
         arch = {'x86_64': 'amd64', 'amd64': 'amd64', 'aarch64': 'arm64', 'arm64': 'arm64'}[platform.machine().lower()]
-        stem = f'tyrecon_0.1.0_{system}_{arch}'
+        stem = f'tyrecon_0.1.1_{system}_{arch}'
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
             output = work / 'archives'
