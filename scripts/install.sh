@@ -7,11 +7,6 @@ dest=${TYRECON_INSTALL_DIR:-$HOME/.local/bin}
 
 bash "$here/info/install-local.sh" "$here/tyrecon" "$here/info/binary-checksums.sha256" "$dest"
 
-# macOS marks downloaded files as quarantined; the user just verified and installed this one.
-if [[ "$(uname -s)" == Darwin ]]; then
-  xattr -d com.apple.quarantine "$dest/tyrecon" 2>/dev/null || true
-fi
-
 case ":$PATH:" in
   *":$dest:"*)
     echo
