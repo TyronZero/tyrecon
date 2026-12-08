@@ -162,3 +162,24 @@ func TestWildcardNamesGetNoPortFindings(t *testing.T) {
 		t.Fatalf("wildcard noise produced findings: %v", r.Assets[0].Issues)
 	}
 }
+
+func TestUnverifiedWebContentCannotCreateHighOrMediumContentFindings(t *testing.T) {
+	now := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
+	r := Result{Domain: "example.com", Assets: []Asset{{Name: "shop.example.com", Status: "confirmado", CNAMEs: []string{"x.myshopify.com"}, Web: []WebCheck{{Scheme: "https", Port: 443, StatusCode: 404, CertError: "unknown authority", TakeoverHint: "Shopify", Server: "Apache/2.2.15", Title: "Jenkins", MissingHeaders: []string{"Strict-Transport-Security"}}}}}}
+	analyze(&r, now)
+	var cert, diagnostic bool
+	for _, issue := range r.Assets[0].Issues {
+		if strings.Contains(issue.Title, "takeover") || (issue.Severity == "media" && !strings.Contains(issue.Title, "Certificado")) {
+			t.Fatalf("unverified content was treated as reliable: %+v", r.Assets[0].Issues)
+		}
+		if strings.Contains(issue.Title, "Certificado no confiable") {
+			cert = true
+		}
+		if strings.Contains(issue.Detail, "no verificado") {
+			diagnostic = true
+		}
+	}
+	if !cert || !diagnostic || r.Assets[0].Provider != "Shopify" {
+		t.Fatalf("missing certificate or diagnostic context: %+v provider=%q", r.Assets[0].Issues, r.Assets[0].Provider)
+	}
+}

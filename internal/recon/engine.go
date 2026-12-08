@@ -107,7 +107,13 @@ func Scan(ctx context.Context, p Plan, emit func(Event)) Result {
 			if ctx.Err() == nil {
 				expandAll(ctx, &r, p, res, l, send)
 				if fresh := ipIntel(ctx, &r, p, res, l, send); len(fresh) > 0 {
-					addAndValidate(ctx, &r, p, res, l, send, "ptr", fresh)
+					bySource := map[string][]string{}
+					for _, n := range fresh {
+						bySource[n.source] = append(bySource[n.source], n.name)
+					}
+					for source, names := range bySource {
+						addAndValidate(ctx, &r, p, res, l, send, source, names)
+					}
 				}
 				resolveDangling(ctx, &r, res, l)
 				r.Issues = append(r.Issues, mailIssues(ctx, res, r.Domain)...)

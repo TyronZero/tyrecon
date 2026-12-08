@@ -44,11 +44,15 @@ func expandAll(ctx context.Context, r *Result, p Plan, res Resolver, l Limits, s
 		}
 		for _, a := range r.Assets {
 			for _, w := range a.Web {
+				sanSource, webSource := "tls-san", "web-enlace"
+				if w.CertError != "" {
+					sanSource, webSource = "tls-san-no-verificado", "web-enlace-no-verificado"
+				}
 				for _, san := range w.CertSANs {
-					add(san, "tls-san", "SAN del certificado de "+a.Name)
+					add(san, sanSource, "SAN del certificado de "+a.Name)
 				}
 				for _, h := range w.Hosts {
-					add(h, "web-enlace", fmt.Sprintf("mencionado en la respuesta de %s:%d", a.Name, w.Port))
+					add(h, webSource, fmt.Sprintf("mencionado en la respuesta de %s:%d", a.Name, w.Port))
 				}
 			}
 		}

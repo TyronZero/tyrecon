@@ -15,7 +15,7 @@ import (
 	"golang.org/x/net/idna"
 )
 
-const Version = "0.1.0"
+const Version = "0.1.1"
 const Creator = "TyZero"
 const Brand = "TyZero Security"
 

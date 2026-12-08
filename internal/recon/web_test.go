@@ -7,8 +7,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -153,5 +155,75 @@ func TestFetchWebWorksOnSelfSignedCertAndHarvestsNames(t *testing.T) {
 	}
 	if strings.Contains(got, "other.org") || len(c.MissingHeaders) == 0 || !strings.Contains(strings.Join(c.Tech, ","), "WP 6") {
 		t.Fatalf("check=%+v", c)
+	}
+}
+
+func TestPublicOnlyClientVerifiesServerCertificates(t *testing.T) {
+	tr, ok := publicOnlyClient().Transport.(*http.Transport)
+	if !ok {
+		t.Fatal("expected an HTTP transport")
+	}
+	if tr.TLSClientConfig != nil && tr.TLSClientConfig.InsecureSkipVerify {
+		t.Fatal("the normal web client accepts unverified certificates")
+	}
+}
+
+func TestFetchWebRetainsDiagnosticFingerprintAfterCertificateFailure(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("<title>diagnostic page</title>"))
+	}))
+	defer srv.Close()
+	addr := srv.Listener.Addr().(*net.TCPAddr)
+	client := &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()}
+	check := fetchWeb(context.Background(), client, webEndpoint{"https", addr.Port}, addr.IP.String(), "")
+	if check.Error != "" || check.StatusCode != 200 || check.Title != "diagnostic page" || check.CertError == "" {
+		t.Fatalf("expected a marked diagnostic fingerprint, got %+v", check)
+	}
+}
+
+func TestFetchWebDiagnosticRequestSendsNoCookiesAndStopsAtRedirect(t *testing.T) {
+	type seenRequest struct{ cookie, path string }
+	requests := make(chan seenRequest, 2)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests <- seenRequest{r.Header.Get("Cookie"), r.URL.Path}
+		if r.URL.Path == "/next" {
+			return
+		}
+		w.Header().Set("Location", "/next")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer srv.Close()
+	addr := srv.Listener.Addr().(*net.TCPAddr)
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jar.SetCookies(u, []*http.Cookie{{Name: "session", Value: "private"}})
+	client := &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone(), Jar: jar}
+	check := fetchWeb(context.Background(), client, webEndpoint{"https", addr.Port}, addr.IP.String(), "")
+	var got seenRequest
+	select {
+	case got = <-requests:
+	default:
+		t.Fatal("diagnostic server received no request")
+	}
+	if check.Error != "" || check.StatusCode != http.StatusFound || check.CertError == "" || got.cookie != "" || got.path != "/" || len(requests) != 0 {
+		t.Fatalf("diagnostic request sent cookies or followed a redirect: check=%+v request=%+v", check, got)
+	}
+}
+
+func TestFetchWebTrustsConnectionVerifiedByCustomRoot(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("<title>trusted page</title>"))
+	}))
+	defer srv.Close()
+	addr := srv.Listener.Addr().(*net.TCPAddr)
+	check := fetchWeb(context.Background(), srv.Client(), webEndpoint{"https", addr.Port}, addr.IP.String(), "")
+	if check.Error != "" || check.StatusCode != 200 || check.Title != "trusted page" || check.CertError != "" {
+		t.Fatalf("verified custom root was treated as untrusted: %+v", check)
 	}
 }

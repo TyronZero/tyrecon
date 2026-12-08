@@ -60,8 +60,25 @@ func analyze(r *Result, now time.Time) {
 			if w.Error != "" {
 				continue
 			}
+			unverified := w.Scheme == "https" && w.CertError != ""
+			severity := func(normal string) string {
+				if unverified {
+					return "info"
+				}
+				return normal
+			}
+			diagnostic := func(detail string) string {
+				if unverified {
+					return detail + "; contenido TLS no verificado"
+				}
+				return detail
+			}
 			if w.TakeoverHint != "" && hasSvc && svc.service == w.TakeoverHint {
-				addIssue(&a.Issues, "alta", "Posible takeover en "+w.TakeoverHint, fmt.Sprintf("la página de %s:%d muestra el aviso de recurso sin reclamar", a.Name, port(w)))
+				title := "Posible takeover en " + w.TakeoverHint
+				if unverified {
+					title = "Aviso de recurso sin reclamar en " + w.TakeoverHint
+				}
+				addIssue(&a.Issues, severity("alta"), title, diagnostic(fmt.Sprintf("la página de %s:%d muestra el aviso de recurso sin reclamar", a.Name, port(w))))
 			}
 			if w.Scheme == "https" {
 				switch {
@@ -69,24 +86,29 @@ func analyze(r *Result, now time.Time) {
 					addIssue(&a.Issues, "alta", "Certificado caducado", "venció el "+w.CertNotAfter.Format("2006-01-02"))
 				case !w.CertNotAfter.IsZero() && w.CertNotAfter.Before(now.AddDate(0, 0, 14)):
 					addIssue(&a.Issues, "media", "Certificado próximo a caducar", "vence el "+w.CertNotAfter.Format("2006-01-02"))
-				case w.CertError != "":
+				}
+				if w.CertError != "" {
 					addIssue(&a.Issues, "media", "Certificado no confiable", w.CertError)
 				}
 			}
 			if !isDefaultPort(w) {
-				addIssue(&a.Issues, "info", fmt.Sprintf("Servicio web en el puerto %d", w.Port), fmt.Sprintf("HTTP %d %s", w.StatusCode, w.Title))
+				addIssue(&a.Issues, "info", fmt.Sprintf("Servicio web en el puerto %d", w.Port), diagnostic(fmt.Sprintf("HTTP %d %s", w.StatusCode, w.Title)))
 			}
 			if m := eolRE.FindString(strings.Join(append([]string{w.Server}, w.Tech...), " ")); m != "" {
-				addIssue(&a.Issues, "media", "Software de versión antigua: "+m, "según el banner de "+a.Name+"; verifique la versión real y sus parches")
+				addIssue(&a.Issues, severity("media"), "Software de versión antigua: "+m, diagnostic("según el banner de "+a.Name+"; verifique la versión real y sus parches"))
 			}
 			if m := panelRE.FindString(w.Title); m != "" {
-				addIssue(&a.Issues, "media", "Panel o herramienta expuesta: "+m, fmt.Sprintf("%s:%d responde HTTP %d", a.Name, port(w), w.StatusCode))
+				addIssue(&a.Issues, severity("media"), "Panel o herramienta expuesta: "+m, diagnostic(fmt.Sprintf("%s:%d responde HTTP %d", a.Name, port(w), w.StatusCode)))
 			} else if defaultRE.MatchString(w.Title) {
-				addIssue(&a.Issues, "baja", "Página por defecto del servidor", w.Title)
+				addIssue(&a.Issues, severity("baja"), "Página por defecto del servidor", diagnostic(w.Title))
 			}
 		}
 		if w, ok := PrimaryWeb(a.Web); ok && w.Scheme == "https" && w.StatusCode < 400 && len(w.MissingHeaders) > 0 {
-			addIssue(&a.Issues, "baja", "Faltan cabeceras de seguridad", strings.Join(w.MissingHeaders, ", "))
+			sev, detail := "baja", strings.Join(w.MissingHeaders, ", ")
+			if w.CertError != "" {
+				sev, detail = "info", detail+"; contenido TLS no verificado"
+			}
+			addIssue(&a.Issues, sev, "Faltan cabeceras de seguridad", detail)
 		}
 		sort.SliceStable(a.Issues, func(x, y int) bool { return sevRank[a.Issues[x].Severity] < sevRank[a.Issues[y].Severity] })
 		a.Risk = 0
@@ -131,7 +153,7 @@ func providerOf(a *Asset, byIP map[string]IPInfo) string {
 		}
 	}
 	for _, w := range a.Web {
-		if strings.EqualFold(w.Server, "cloudflare") {
+		if w.CertError == "" && strings.EqualFold(w.Server, "cloudflare") {
 			return "Cloudflare"
 		}
 	}
