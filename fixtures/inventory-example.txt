@@ -1,0 +1,6 @@
+# Laboratorio reservado; no corresponde a infraestructura real
+www.example.com
+mail.example.com
+www.example.com
+BÜCHER.example.com
+out-of-scope.invalid

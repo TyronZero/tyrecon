@@ -1,0 +1,8 @@
+reports/
+.tyrecon/
+dist/
+*.db
+*.db-shm
+*.db-wal
+*.log
+/AGENTS.md
