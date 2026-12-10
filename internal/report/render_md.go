@@ -92,7 +92,11 @@ func markdown(r recon.Result, o Options) string {
 	b.WriteString("\n## Cambios desde el escaneo anterior\n\n" + md(strings.Join(v.Changes, "\n")) + "\n")
 	b.WriteString("\n## Cobertura y limitaciones\n\n")
 	for _, c := range v.Coverage {
-		fmt.Fprintf(&b, "- %s: %s (%d)\n", md(c.Source), c.Status, c.Count)
+		note := ""
+		if c.Note != "" {
+			note = ": " + md(c.Note)
+		}
+		fmt.Fprintf(&b, "- %s: %s (%d)%s\n", md(c.Source), c.Status, c.Count, note)
 	}
 	b.WriteString("\n" + noteMethod + " " + noteFindings + "\n")
 	for _, x := range v.Limits {

@@ -19,7 +19,7 @@ import (
 )
 
 // dnsOverride holds the resolvers the user fixed with --dns / `dns:`; nil means "use the system's".
-// shortcut: one process-wide setting (a scan at a time); move it into Plan/Resolver if scans ever run in parallel.
+// Known limit: one process-wide setting (a scan at a time); move it into Plan/Resolver if scans ever run in parallel.
 var dnsOverride atomic.Pointer[[]string]
 
 // SetDNSServers makes every DNS query use these resolvers (host:port, already parsed); nil restores the system's.

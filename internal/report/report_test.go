@@ -164,7 +164,7 @@ func TestReportsShowTotalsAndWorkingAssets(t *testing.T) {
 	if err != nil || !strings.Contains(string(page), "Responden por HTTP") {
 		t.Fatalf("html err=%v", err)
 	}
-	if rows := string(csvData(r.Assets)); !strings.Contains(rows, "http,título,puertos_alternos") || !strings.Contains(rows, "503,Mantenimiento,8080:200") {
+	if rows := string(csvData(r.Assets)); !strings.Contains(rows, "http,titulo,puertos_alternos") || !strings.Contains(rows, "503,Mantenimiento,8080:200") {
 		t.Fatalf("csv:\n%s", rows)
 	}
 }

@@ -12,12 +12,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/TyronZero/tyrecon/internal/recon"
-	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/charmap"
 	"golang.org/x/text/runes"
 	"golang.org/x/text/transform"
@@ -218,7 +218,7 @@ func Generate(base string, r recon.Result, o Options) (string, error) {
 func csvData(a []recon.Asset) []byte {
 	var b strings.Builder
 	w := csv.NewWriter(&b)
-	_ = w.Write([]string{"subdominio", "estado", "fuentes", "ips", "cname", "evidencias", "web", "http", "título", "puertos_alternos", "proveedor", "hallazgos"})
+	_ = w.Write([]string{"subdominio", "estado", "fuentes", "ips", "cname", "evidencias", "web", "http", "titulo", "puertos_alternos", "proveedor", "hallazgos"})
 	for _, x := range a {
 		var refs []string
 		for _, e := range x.Evidence {
@@ -233,7 +233,11 @@ func csvData(a []recon.Asset) []byte {
 				extra = append(extra, fmt.Sprintf("%d:%d", c.Port, c.StatusCode))
 			}
 		}
-		_ = w.Write([]string{x.Name, x.Status, strings.Join(x.Sources, "; "), strings.Join(x.IPs, "; "), strings.Join(x.CNAMEs, "; "), strings.Join(refs, "; "), webSummary(x.Web), code, title, strings.Join(extra, " "), x.Provider, issueTitles(x.Issues)})
+		row := []string{x.Name, x.Status, strings.Join(x.Sources, "; "), strings.Join(x.IPs, "; "), strings.Join(x.CNAMEs, "; "), strings.Join(refs, "; "), webSummary(x.Web), code, title, strings.Join(extra, " "), x.Provider, issueTitles(x.Issues)}
+		for i := range row {
+			row[i] = csvCell(row[i])
+		}
+		_ = w.Write(row)
 	}
 	w.Flush()
 	return []byte(b.String())
@@ -272,9 +276,9 @@ func params(r recon.Result) [][]string {
 	}
 	rows := [][]string{
 		{"Tipo de escaneo", ScanKind(r.Profile)},
-		{"Inicio", r.StartedAt.UTC().Format(time.RFC3339)},
-		{"Fin", r.FinishedAt.UTC().Format(time.RFC3339)},
-		{"Duración", r.FinishedAt.Sub(r.StartedAt).Round(time.Second).String()},
+		{"Inicio", isoUTC(r.StartedAt)},
+		{"Fin", isoUTC(r.FinishedAt)},
+		{"Duración", duration(r)},
 		{"Fuentes y técnicas", strings.Join(sources, "; ")},
 	}
 	if v, ok := r.EffectiveConfig["wordlist"]; ok {
@@ -372,14 +376,6 @@ func webSummary(checks []recon.WebCheck) string {
 	return strings.Join(parts, "; ")
 }
 
-func pdfLatin(s string) string {
-	encoded, err := encoding.ReplaceUnsupported(charmap.Windows1252.NewEncoder()).Bytes([]byte(strings.ToValidUTF8(s, "?")))
-	if err != nil {
-		return "?"
-	}
-	return string(encoded)
-}
-
 func issueTitles(is []recon.Issue) string {
 	var t []string
 	for _, i := range is {
@@ -394,4 +390,53 @@ func stamp(t time.Time) string {
 		return "-"
 	}
 	return t.Local().Format("2006-01-02 15:04 -07:00")
+}
+
+func isoUTC(t time.Time) string {
+	if t.IsZero() {
+		return "-"
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+func duration(r recon.Result) string {
+	if r.StartedAt.IsZero() || r.FinishedAt.IsZero() || r.FinishedAt.Before(r.StartedAt) {
+		return "-"
+	}
+	return r.FinishedAt.Sub(r.StartedAt).Round(time.Second).String()
+}
+
+// csvCell neutralizes spreadsheet formulas: a text cell that starts with = + - @ (or a control
+// character) gets a leading apostrophe. Plain numbers are left as they are. results.json is not touched.
+func csvCell(s string) string {
+	if s == "" {
+		return s
+	}
+	if strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		if _, err := strconv.ParseFloat(s, 64); err != nil {
+			return "'" + s
+		}
+	}
+	return s
+}
+
+// pdfLatin converts text to Windows-1252 for the core PDF fonts; anything outside it becomes "?".
+func pdfLatin(s string) string {
+	enc := charmap.Windows1252.NewEncoder()
+	var b strings.Builder
+	for _, c := range strings.ToValidUTF8(s, "?") {
+		switch {
+		case c < 0x20 && c != '\n' && c != '\t':
+			b.WriteByte('?')
+		case c < 0x80:
+			b.WriteRune(c)
+		default:
+			if out, err := enc.Bytes([]byte(string(c))); err == nil {
+				b.Write(out)
+			} else {
+				b.WriteByte('?')
+			}
+		}
+	}
+	return b.String()
 }

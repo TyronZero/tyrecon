@@ -23,7 +23,7 @@ var dialProbe = func(ctx context.Context, addr string) (net.Conn, error) {
 	return d.DialContext(ctx, "tcp", addr)
 }
 
-// shortcut: fixed heuristics, like the DNS pacer's: suspect a loss when 30% of the last 50 operations of a
+// Known limit: fixed heuristics, like the DNS pacer's: suspect a loss when 30% of the last 50 operations of a
 // phase hit a network error (at least 10 samples) or 5 of them did and 15s passed without a probe; never probe
 // twice within 10s; call it a loss only if two probe rounds 1s apart fail; wait with 1s..8s backoff.
 // Tune if real VPN/NAT scans disagree. Vars so tests can shrink them.
@@ -76,7 +76,7 @@ var backupResolvers = systemServers
 
 // publicResolvers keeps only public addresses: a loopback stub, a router (192.168.x), WSL2's 10.x, Tailscale's
 // 100.100.100.100 or a link-local address keep answering (even with a RST) when the uplink is gone, so they say
-// nothing about the Internet. shortcut: a network whose only resolver is private gets no alternative baseline
+// nothing about the Internet. Known limit: a network whose only resolver is private gets no alternative baseline
 // (detector off, informative limitation); pass --dns with a public resolver to enable it.
 func publicResolvers(servers []string) []string {
 	var out []string

@@ -147,7 +147,7 @@ func pdfData(path string, r recon.Result, o Options) error {
 		p.Ln(1)
 		var rows [][]string
 		for _, a := range g.Sets {
-			rows = append(rows, []string{a.Status, a.Code, a.Title, a.Extra, strings.Join(a.Names, ", ")})
+			rows = append(rows, []string{a.Status, a.Code, a.Title, a.Extra, capList(a.Names, 60)})
 		}
 		pdfTable(p, wGroup, []string{"Estado", "HTTP", "Título", "Excepciones", "Activos"}, rows)
 	}

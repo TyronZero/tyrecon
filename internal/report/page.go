@@ -25,7 +25,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;padding-top:12px;border
 @media(max-width:650px){.wrap{padding:24px 12px 32px}table{font-size:12px}}
 @media print{body{background:#fff}details>*{display:block}input,select{display:none}}
 </style></head><body><div class="wrap">
-<h1>Informe de reconocimiento</h1><p class="sub">{{.R.Domain}} · {{.O.Classification}}</p>
+<h1>Informe de reconocimiento</h1><p class="sub">{{.R.Domain}}</p>
 <dl>{{range .Cover}}<div><dt>{{index . 0}}</dt><dd>{{index . 1}}</dd></div>{{end}}</dl>
 <h2>Resumen ejecutivo</h2><p class="note">` + noteResolution + `</p>
 <div class="metrics">{{range .Figures}}<div class="metric"><strong>{{index . 1}}</strong><span>{{index . 0}}</span></div>{{end}}</div>
@@ -39,7 +39,7 @@ footer{color:var(--muted);font-size:12px;margin-top:40px;padding-top:12px;border
 <h2>Hallazgos<small class="muted"> {{len .Findings}}</small></h2><table><thead><tr><th>Severidad</th><th>Hallazgo</th><th>Afectados</th><th>Detalle</th></tr></thead><tbody>{{range .Findings}}<tr><td><span class="sev {{.Severity}}">{{sev .Severity}}</span></td><td>{{.Title}}</td><td>{{len .Affected}}: {{.List 0}}</td><td class="muted">{{.Detail}}</td></tr>{{else}}<tr><td colspan="4" class="muted">Sin hallazgos.</td></tr>{{end}}</tbody></table>
 <h2>Excepciones web y certificados</h2>{{if .Exceptions}}<table><thead><tr><th>Problema</th><th>Destino</th><th>Activos</th></tr></thead><tbody>{{range .Exceptions}}<tr><td>{{.Problem}}</td><td>{{.Target}}</td><td>{{range $i, $n := .Names}}{{if $i}}, {{end}}{{$n}}{{end}}</td></tr>{{end}}</tbody></table>{{else}}<p class="muted">Sin certificados caducados, por caducar o no confiables, ni respuestas 5xx del origen.</p>{{end}}
 <h2>Cambios desde el escaneo anterior</h2><ul>{{range .Changes}}<li>{{.}}</li>{{end}}</ul>
-<h2>Cobertura y limitaciones</h2><table><thead><tr><th>Fuente</th><th>Estado</th><th>Nombres</th><th></th></tr></thead><tbody>{{range .Coverage}}<tr><td>{{.Source}}</td><td>{{.Status}}</td><td>{{.Count}}</td><td><div class="track"><div class="bar" style="width:{{.Pct}}%"></div></div></td></tr>{{end}}</tbody></table>
+<h2>Cobertura y limitaciones</h2><table><thead><tr><th>Fuente</th><th>Estado</th><th>Nombres</th><th>Nota</th><th></th></tr></thead><tbody>{{range .Coverage}}<tr><td>{{.Source}}</td><td>{{.Status}}</td><td>{{.Count}}</td><td>{{.Note}}</td><td><div class="track"><div class="bar" style="width:{{.Pct}}%"></div></div></td></tr>{{end}}</tbody></table>
 <p class="note" style="margin-top:12px">` + noteMethod + ` ` + noteFindings + `</p><ul>{{range .Limits}}<li>{{.}}</li>{{end}}</ul>
 <h2>Parámetros del escaneo</h2><table><tbody>{{range .Params}}<tr><td class="muted">{{index . 0}}</td><td>{{index . 1}}</td></tr>{{end}}</tbody></table>
 <h2>Apéndice técnico</h2>

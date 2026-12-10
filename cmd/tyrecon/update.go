@@ -87,9 +87,9 @@ func fileSHA256(p string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// expectedHash takes the hash the user trusts: --sha256, or the line of a checksums file.
-// A checksums file next to the archive is used when nothing was given, but it only guards against
-// a damaged download; the user is told to compare the printed hash with one received separately.
+// expectedHash takes the hash the user trusts: --sha256, or the line of the file given with --checksums.
+// A file found next to the archive is never assumed: whoever can replace the package can replace it too,
+// and the package is executed (smoke test) before the user could compare anything.
 func expectedHash(o updateOpts) (string, error) {
 	if o.SHA256 != "" {
 		if !hexRE.MatchString(o.SHA256) {
@@ -97,11 +97,10 @@ func expectedHash(o updateOpts) (string, error) {
 		}
 		return strings.ToLower(o.SHA256), nil
 	}
-	sums := o.Checksums
-	if sums == "" {
-		sums = filepath.Join(filepath.Dir(o.Archive), "checksums.sha256")
+	if o.Checksums == "" {
+		return "", errors.New("indique --sha256 con el hash recibido por otro canal, o --checksums con el archivo de checksums")
 	}
-	f, err := os.Open(sums)
+	f, err := os.Open(o.Checksums)
 	if err != nil {
 		return "", errors.New("indique --sha256 con el hash recibido por otro canal, o --checksums con el archivo de checksums")
 	}

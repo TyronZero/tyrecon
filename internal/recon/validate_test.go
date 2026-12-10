@@ -174,7 +174,7 @@ func manyAssets(n int) []Asset {
 func TestValidateDNSMostlyTimeoutsIsPartial(t *testing.T) {
 	r := Result{Domain: "example.com", Status: "completo", Assets: manyAssets(25)}
 	ValidateDNS(context.Background(), &r, failResolver{&net.DNSError{Err: "i/o timeout", IsTimeout: true}})
-	if r.Status != "parcial" || !strings.Contains(strings.Join(r.Limitations, "\n"), "El DNS no respondió: 26 de 26") {
+	if r.Status != "parcial" || !strings.Contains(strings.Join(r.Limitations, "\n"), "El DNS no respondió: 28 de 28") {
 		t.Fatalf("status=%s lim=%v", r.Status, r.Limitations[len(r.Limitations)-1:])
 	}
 }
@@ -266,7 +266,7 @@ func TestValidateDNSWildcardControlCountsAsAQuery(t *testing.T) {
 	r := Result{Domain: "example.com", Status: "completo", Assets: manyAssets(19)}
 	ValidateDNS(context.Background(), &r, failResolver{&net.DNSError{Err: "i/o timeout", IsTimeout: true}})
 	got := strings.Join(r.Limitations, "\n")
-	if r.Status != "parcial" || !strings.HasPrefix(r.Limitations[0], "El DNS no respondió: 20 de 20") || strings.Count(got, "No se pudo establecer control wildcard") != 1 {
+	if r.Status != "parcial" || !strings.HasPrefix(r.Limitations[0], "El DNS no respondió: 22 de 22") || strings.Count(got, "No se pudo establecer control wildcard") != 1 {
 		t.Fatalf("status=%s lim=%v", r.Status, r.Limitations)
 	}
 }
@@ -402,7 +402,7 @@ func TestAddAndValidateDeadDNSDegradesMainResult(t *testing.T) {
 	}
 	res := failResolver{&net.DNSError{Err: "i/o timeout", IsTimeout: true}}
 	addAndValidate(context.Background(), &r, Plan{}, res, Limits{DNSWorkers: 8, DNSQPS: 100, WebWorkers: 1, WebQPS: -1}, func(Event) {}, "tls-san", names)
-	if r.Status != "parcial" || !strings.HasPrefix(r.Limitations[0], "El DNS no respondió: 26 de 26") {
+	if r.Status != "parcial" || !strings.HasPrefix(r.Limitations[0], "El DNS no respondió: 28 de 28") {
 		t.Fatalf("status=%s lim0=%q", r.Status, r.Limitations[0])
 	}
 }
@@ -439,7 +439,7 @@ func (r recResolver) LookupTXT(context.Context, string) ([]string, error) {
 	return nil, &net.DNSError{Err: "no such host", IsNotFound: true}
 }
 
-const missingMsg = "El dominio ginatucchi.com no tiene registros DNS ni activos conocidos: compruebe que está bien escrito."
+const missingMsg = "El dominio example.com no tiene registros DNS ni activos conocidos: compruebe que está bien escrito."
 
 func apexIs(nx bool, err error) func(context.Context, string) (bool, error) {
 	return func(context.Context, string) (bool, error) { return nx, err }
@@ -451,7 +451,7 @@ func runRecords(ctx context.Context, res recResolver, extra ...Provider) Result 
 }
 
 func runRecordsApex(ctx context.Context, res recResolver, apex func(context.Context, string) (bool, error), extra ...Provider) Result {
-	return Run(ctx, "ginatucchi.com", "standard", append([]Provider{DNSRecords{Resolver: res, apexNX: apex}}, extra...))
+	return Run(ctx, "example.com", "standard", append([]Provider{DNSRecords{Resolver: res, apexNX: apex}}, extra...))
 }
 
 func TestRunNonexistentDomainIsPartialWithFirstLimitation(t *testing.T) {
@@ -462,7 +462,7 @@ func TestRunNonexistentDomainIsPartialWithFirstLimitation(t *testing.T) {
 }
 
 func TestRunDomainWithRecordsHasNoMissingWarning(t *testing.T) {
-	r := runRecords(context.Background(), recResolver{mx: []*net.MX{{Host: "mx.ginatucchi.com."}}, ns: []*net.NS{{Host: "ns1.ginatucchi.com."}}})
+	r := runRecords(context.Background(), recResolver{mx: []*net.MX{{Host: "mx.example.com."}}, ns: []*net.NS{{Host: "ns1.example.com."}}})
 	if r.Status != "completo" || len(r.Limitations) != 0 {
 		t.Fatalf("status=%s lim=%v", r.Status, r.Limitations)
 	}
@@ -502,8 +502,8 @@ func TestRunApexUndeterminedIsNeverMissing(t *testing.T) {
 }
 
 func TestRunNonexistentApexWithHistoricAssetsIsInformativeOnly(t *testing.T) {
-	r := runRecords(context.Background(), recResolver{}, StaticProvider{ProviderName: "s", Names: []string{"a.ginatucchi.com", "b.ginatucchi.com"}})
-	want := "El dominio ginatucchi.com ya no tiene registros DNS; los 2 activos proceden de fuentes históricas y pueden no existir hoy."
+	r := runRecords(context.Background(), recResolver{}, StaticProvider{ProviderName: "s", Names: []string{"a.example.com", "b.example.com"}})
+	want := "El dominio example.com ya no tiene registros DNS; los 2 activos proceden de fuentes históricas y pueden no existir hoy."
 	if r.Status != "completo" || len(r.Limitations) == 0 || r.Limitations[0] != want {
 		t.Fatalf("status=%s lim=%v", r.Status, r.Limitations)
 	}

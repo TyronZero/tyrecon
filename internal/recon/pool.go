@@ -68,7 +68,7 @@ loop:
 	wg.Wait()
 }
 
-// shortcut: heuristic AIMD thresholds (window of 50 answers, 30% timeouts, halve; +0.1 per 10 clean
+// Known limit: heuristic AIMD thresholds (window of 50 answers, 30% timeouts, halve; +0.1 per 10 clean
 // answers; never below 10% of the pace); tune if real VPN/NAT scans disagree.
 const (
 	pacerWindow   = 50

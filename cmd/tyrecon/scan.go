@@ -25,6 +25,7 @@ type scanOpts struct {
 	DNS                                  []string              // resolvers (--dns); empty: config dns, then the system's
 	Resume                               string                // --reanudar: "" no, resumeLatest, or a checkpoint ID
 	NoCheckpoint                         bool                  // --sin-checkpoint: write no checkpoints
+	NoPorts                              bool                  // --sin-puertos: no TCP connections to the resolved addresses
 	NetWait                              time.Duration         // --espera-red: 0 default, negative: do not wait
 	Confirm                              func(msg string) bool // asked only when the checkpoint is old and there is a terminal; nil: go on
 }
@@ -135,6 +136,13 @@ func runScan(ctx context.Context, out io.Writer, c Config, domain string, o scan
 		return zero, "", err
 	}
 	providers := providersForScan(o.Profile, o.Inventory, o.OTX, o.CRTSH)
+	db, dbErr := openDB(c) // also keeps the last good answer of each public source, for when one is down
+	if dbErr == nil {
+		defer db.Close()
+		for i, p := range providers {
+			providers[i] = db.CacheSource(p)
+		}
+	}
 	fmt.Fprintf(out, "Objetivo: %s | Tipo de escaneo: %s | Fuentes: %d\n", domain, report.ScanKind(o.Profile), len(providers))
 	if emit == nil {
 		emit = func(e recon.Event) {
@@ -143,7 +151,7 @@ func runScan(ctx context.Context, out io.Writer, c Config, domain string, o scan
 			}
 		}
 	}
-	plan := recon.Plan{Domain: domain, Profile: o.Profile, Providers: providers, Active: o.Profile == "standard", ExtraPorts: true, PortScan: true, OwnRanges: blocks, DNS: dnsServers,
+	plan := recon.Plan{Domain: domain, Profile: o.Profile, Providers: providers, Active: o.Profile == "standard", ExtraPorts: !o.NoPorts, PortScan: !o.NoPorts, OwnRanges: blocks, DNS: dnsServers,
 		NetWatch: true, NetWait: o.NetWait, Resume: resume}
 	if !o.NoCheckpoint {
 		plan.Checkpoint = func(cp recon.Checkpoint) error {
@@ -178,12 +186,10 @@ func runScan(ctx context.Context, out io.Writer, c Config, domain string, o scan
 	if o.Profile == "inventory" {
 		r.Limitations = append(r.Limitations, "Inventario importado sin validación DNS actual")
 	}
-	db, e := openDB(c)
-	if e != nil {
-		return r, "", e
+	if dbErr != nil {
+		return r, "", dbErr
 	}
-	defer db.Close()
-	if e = db.Save(r); e != nil {
+	if e := db.Save(r); e != nil {
 		return r, "", e
 	}
 	ro := reportOptions(c, o.Analyst, o.Company)

@@ -53,7 +53,7 @@ func providersForScan(profile, inventory string, includeOTX, includeCRTSH bool) 
 		if includeCRTSH {
 			providers = append(providers, recon.CRTSH{})
 		}
-		providers = append(providers, recon.CertSpotter{}, recon.HackerTarget{}, recon.Wayback{})
+		providers = append(providers, recon.CertSpotter{}, recon.HackerTarget{}, recon.RapidDNS{}, recon.Wayback{})
 		providers = append(providers, recon.KeyedSources()...)
 		if includeOTX {
 			providers = append(providers, recon.OTX{})
@@ -180,7 +180,7 @@ func command() *cobra.Command {
 	var authorized, noColor, includeOTX, includeCRTSH, noCRTSH bool
 	var analyst, company, resume string
 	var netWait time.Duration
-	var noCheckpoint bool
+	var noCheckpoint, noPorts bool
 	scan := &cobra.Command{Use: "scan DOMINIO [ID]", Args: cobra.RangeArgs(1, 2), Short: "Ejecuta reconocimiento y genera informes", RunE: func(cmd *cobra.Command, args []string) error {
 		if len(args) == 2 { // `--reanudar ID` with a space: the ID arrives as a second argument
 			if resume != resumeLatest {
@@ -207,7 +207,7 @@ func command() *cobra.Command {
 			nw = -1 // --espera-red 0: detect and mark, do not wait
 		}
 		r, _, e := runScan(ctx, out, c, domain, scanOpts{Profile: profile, Inventory: inventory, OTX: includeOTX, CRTSH: includeCRTSH && !noCRTSH, Analyst: analyst, Company: company, Ranges: ranges, DNS: dnsServers,
-			Resume: resume, NoCheckpoint: noCheckpoint, NetWait: nw, Confirm: confirmIfTTY}, nil)
+			Resume: resume, NoCheckpoint: noCheckpoint, NoPorts: noPorts, NetWait: nw, Confirm: confirmIfTTY}, nil)
 		if jsonl {
 			if we := writeJSONL(os.Stdout, r); we != nil && e == nil {
 				e = we
@@ -230,6 +230,7 @@ func command() *cobra.Command {
 	scan.Flags().StringVar(&resume, "reanudar", "", "Continúa un escaneo interrumpido desde su punto de control: --reanudar (el último de ese dominio y perfil) o --reanudar=ID")
 	scan.Flags().Lookup("reanudar").NoOptDefVal = resumeLatest
 	scan.Flags().DurationVar(&netWait, "espera-red", recon.DefaultNetWait, "Máximo que se espera a que vuelva una conexión caída durante una fase (0: no esperar)")
+	scan.Flags().BoolVar(&noPorts, "sin-puertos", false, "No abre conexiones TCP a las IP resueltas (solo DNS, web y fuentes públicas); use esto si no es dueño de la infraestructura")
 	scan.Flags().BoolVar(&noCheckpoint, "sin-checkpoint", false, "No escribe puntos de control (no se podrá reanudar si el proceso muere)")
 	scan.Flags().BoolVar(&noColor, "no-color", false, "Desactiva colores")
 	_ = noColor

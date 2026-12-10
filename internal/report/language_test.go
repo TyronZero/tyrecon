@@ -133,7 +133,7 @@ func TestBigScanFitsInFifteenPagesAndKeepsFullData(t *testing.T) {
 	f, _ := os.Open(filepath.Join(dir, "inventory.csv"))
 	defer f.Close()
 	rows, err := csv.NewReader(f).ReadAll()
-	if err != nil || len(rows) != 86 || rows[0][8] != "título" {
+	if err != nil || len(rows) != 86 || rows[0][8] != "titulo" {
 		t.Fatalf("csv: %d filas, err=%v", len(rows), err)
 	}
 }
@@ -201,4 +201,12 @@ func TestPDFCellNeverSplitsAnAddress(t *testing.T) {
 			t.Errorf("ancho %.0f: %q", w, row.cells[0])
 		}
 	}
+}
+
+func newTestPDF() *gofpdf.Fpdf {
+	p := gofpdf.New("P", "mm", "A4", "")
+	p.AddPage()
+	p.SetCellMargin(1)
+	p.SetFont("Helvetica", "", tableFont)
+	return p
 }

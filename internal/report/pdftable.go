@@ -50,6 +50,16 @@ func layoutRow(p *gofpdf.Fpdf, widths []float64, row []string) tableRow {
 		t.cells[i], t.sizes[i] = split, size
 		lines = max(lines, len(split))
 	}
+	// A row never exceeds a page: longer cells are cut and say so.
+	if usable := tableBottom - 16 - headHeight - 2*tablePadY; lines > int(usable/tableLine)-1 {
+		maxLines := int(usable/tableLine) - 1
+		for i := range t.cells {
+			if len(t.cells[i]) > maxLines {
+				t.cells[i] = append(t.cells[i][:maxLines-1], "(continúa en results.json)")
+			}
+		}
+		lines = maxLines
+	}
 	p.SetFontSize(tableFont)
 	t.h = float64(lines)*tableLine + 2*tablePadY
 	return t

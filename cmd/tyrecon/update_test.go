@@ -145,14 +145,21 @@ func TestUpdateRefusesWithoutAnIndependentHashOrWithAWrongOne(t *testing.T) {
 	if content(t, target) != "old binary" {
 		t.Fatal("a refused update must not touch the installed binary")
 	}
-	// a checksums file next to the archive is accepted, and must name this archive
+	// a checksums file next to the archive is never assumed: it must be named with --checksums and name this archive
 	dir := filepath.Dir(archive)
-	_ = os.WriteFile(filepath.Join(dir, "checksums.sha256"), []byte(hash+"  "+filepath.Base(archive)+"\n"), 0o600)
-	if _, err := runUpdate(opts(archive, "", target)); err != nil {
+	sums := filepath.Join(dir, "checksums.sha256")
+	_ = os.WriteFile(sums, []byte(hash+"  "+filepath.Base(archive)+"\n"), 0o600)
+	if _, err := runUpdate(opts(archive, "", installed(t))); err == nil {
+		t.Fatal("a checksums file found beside the archive must not be trusted implicitly")
+	}
+	withSums := opts(archive, "", target)
+	withSums.Checksums = sums
+	if _, err := runUpdate(withSums); err != nil {
 		t.Fatalf("checksums file: %v", err)
 	}
-	_ = os.WriteFile(filepath.Join(dir, "checksums.sha256"), []byte(hash+"  other.tar.gz\n"), 0o600)
-	if _, err := runUpdate(opts(archive, "", installed(t))); err == nil {
+	_ = os.WriteFile(sums, []byte(hash+"  other.tar.gz\n"), 0o600)
+	withSums.Target = installed(t)
+	if _, err := runUpdate(withSums); err == nil {
 		t.Fatal("a checksums file without a line for this package must be refused")
 	}
 }

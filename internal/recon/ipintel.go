@@ -271,7 +271,7 @@ func sweepBlock(ctx context.Context, pl ptrLookup, block netip.Prefix, l Limits,
 }
 
 // scanOwnPorts does a plain TCP connect on common ports of non-shared addresses.
-// shortcut: connect scan plus read-only banner probes on risky ports only (probe.go), no general service detection.
+// Known limit: connect scan plus read-only banner probes on risky ports only (probe.go), no general service detection.
 func scanOwnPorts(ctx context.Context, infos []IPInfo, l Limits, send func(Event)) {
 	type task struct{ ip, port int }
 	var tasks []task

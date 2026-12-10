@@ -187,16 +187,23 @@ func validateDNS(ctx context.Context, r *Result, res Resolver, workers, qps int,
 		}
 		q, f := total+int(cres.n.Load()), len(fails)
 		if ctrlErr != nil {
-			f++
+			f += int(cres.n.Load()) // every attempt of a control that never answered failed
 		}
-		if _, bad := dnsUnreliable(f, q); bad && len(rs.rescueServers()) > 0 {
+		_, bad := dnsUnreliable(f, q)
+		// A system control that failed on its own makes the rescue eligible: without it nothing can be classified.
+		controlLost := ctrlErr != nil
+		if (bad || controlLost) && len(rs.rescueServers()) > 0 {
 			lookup = rescueResolver{rs.rescueServers()}
 			// Every positive answer of the rescue is classified with a control made by the same public
 			// resolvers (they may have a wildcard the system resolver does not); no control, no confirmation.
 			w, e := wildcardControl(ctx, lookup, r.Domain, 5*time.Second)
 			wild, ctrlErr = w, e
+			if controlLost && e == nil { // the public control replaces the failed one
+				r.Limitations = slices.DeleteFunc(r.Limitations, func(l string) bool { return strings.HasPrefix(l, "No se pudo establecer control wildcard: ") })
+				r.Limitations = append(r.Limitations, "El control wildcard del resolvedor del sistema falló; se estableció con resolvedores públicos y los nombres sin clasificar se reevaluaron con él.")
+			}
 			var failedIdx []int
-			for i := range fails {
+			for i := range r.Assets { // includes names the system resolved but could not classify without a control
 				if r.Assets[i].Status == "no_comprobado" {
 					failedIdx = append(failedIdx, i)
 				}
@@ -205,7 +212,10 @@ func validateDNS(ctx context.Context, r *Result, res Resolver, workers, qps int,
 			saved := map[int]Asset{}
 			savedFail := map[int]string{}
 			for _, i := range failedIdx {
-				saved[i], savedFail[i] = r.Assets[i], fails[i]
+				saved[i] = r.Assets[i]
+				if f, had := fails[i]; had {
+					savedFail[i] = f
+				}
 			}
 			forEach(ctx, len(failedIdx), min(workers, 8), dnsRescueQPS, func(ctx context.Context, k int) {
 				check(ctx, failedIdx[k], 5*time.Second)
@@ -216,7 +226,11 @@ func validateDNS(ctx context.Context, r *Result, res Resolver, workers, qps int,
 				if a.Status == "sin_resolucion" || a.Status == "no_comprobado" || len(a.IPs) == 0 {
 					r.Assets[i] = saved[i]
 					mu.Lock()
-					fails[i] = savedFail[i]
+					if f, had := savedFail[i]; had {
+						fails[i] = f
+					} else {
+						delete(fails, i)
+					}
 					mu.Unlock()
 					continue
 				}
@@ -245,7 +259,7 @@ func validateDNS(ctx context.Context, r *Result, res Resolver, workers, qps int,
 	// The wildcard control queries (up to 3, all of them or until the first failure) are DNS queries too.
 	queries, failed := total+int(cres.n.Load()), len(fails)
 	if ctrlErr != nil {
-		failed++
+		failed += int(cres.n.Load())
 	}
 	msg, bad := dnsUnreliable(failed, queries)
 	if bad && ctx.Err() == nil {
@@ -297,7 +311,7 @@ func markDNSUnstable(r *Result) {
 	}
 }
 
-// shortcut: fixed heuristic (half failed, at least 20 queries); tune if real scans disagree.
+// Known limit: fixed heuristic (half failed, at least 20 queries); tune if real scans disagree.
 const (
 	dnsFailRatio = 0.5
 	dnsFailMin   = 20
@@ -354,7 +368,9 @@ func ipStrings(ips []net.IP) []string {
 }
 
 // wildcardControl resolves three random names and returns the union of their
-// IPs, so a wildcard that rotates answers is still recognized.
+// IPs, so a wildcard that rotates answers is still recognized. A name that gets no answer (timeout, SERVFAIL)
+// is asked again up to three times with growing timeouts (x1, x1.6, x2.4: 5s, 8s, 12s for a 5s base): one slow
+// uncached answer must not leave the whole scan without a control. A clean NXDOMAIN is final and never retried.
 func wildcardControl(ctx context.Context, res Resolver, domain string, timeout time.Duration) ([]string, error) {
 	union := map[string]bool{}
 	for i := 0; i < 3; i++ {
@@ -362,15 +378,22 @@ func wildcardControl(ctx context.Context, res Resolver, domain string, timeout t
 		if _, err := rand.Read(nonce); err != nil {
 			return nil, err
 		}
-		wctx, cancel := context.WithTimeout(ctx, timeout)
-		ips, err := res.LookupIP(wctx, hex.EncodeToString(nonce)+"."+domain)
-		cancel()
-		var dnsErr *net.DNSError
-		if err != nil && !(errors.As(err, &dnsErr) && dnsErr.IsNotFound) {
-			return nil, err
-		}
-		for _, s := range ipStrings(ips) {
-			union[s] = true
+		name := hex.EncodeToString(nonce) + "." + domain
+		for attempt := 0; ; attempt++ {
+			wctx, cancel := context.WithTimeout(ctx, timeout*time.Duration([]int{10, 16, 24}[attempt])/10)
+			ips, err := res.LookupIP(wctx, name)
+			cancel()
+			var dnsErr *net.DNSError
+			if err != nil && !(errors.As(err, &dnsErr) && dnsErr.IsNotFound) {
+				if attempt < 2 && ctx.Err() == nil {
+					continue
+				}
+				return nil, err
+			}
+			for _, s := range ipStrings(ips) {
+				union[s] = true
+			}
+			break
 		}
 	}
 	out := make([]string, 0, len(union))

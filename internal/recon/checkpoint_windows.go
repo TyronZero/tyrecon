@@ -11,7 +11,7 @@ import (
 
 func openCheckpoint(path string) (*os.File, error) { return os.Open(path) }
 
-// shortcut: files are not owner-checked on Windows (ownedByMe has no path to query); the directory is.
+// Known limit: files are not owner-checked on Windows (ownedByMe has no path to query); the directory is.
 func ownedByMe(os.FileInfo) bool { return true }
 
 // dirOwnedByMe compares the directory owner with the current user's SID (or Administrators, which owns
@@ -39,7 +39,7 @@ func dirOwnedByMe(dir string) bool {
 	return err == nil && ok
 }
 
-// dirSafe on Windows requires a real directory owned by the current user. shortcut: the DACL is not
+// dirSafe on Windows requires a real directory owned by the current user. Known limit: the DACL is not
 // inspected (the default one under %LOCALAPPDATA% already excludes other users); audit it if the data
 // directory is moved to a shared location.
 func dirSafe(dir string, fi os.FileInfo) error {

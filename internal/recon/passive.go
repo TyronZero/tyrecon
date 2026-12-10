@@ -24,6 +24,38 @@ func fetchBody(ctx context.Context, client *http.Client, host, rawURL string, ma
 
 // fetchBodyH is fetchBody with request headers (API keys). Keys never appear in errors.
 func fetchBodyH(ctx context.Context, client *http.Client, host, rawURL string, max int64, headers map[string]string) ([]byte, error) {
+	return withSourceRetry(ctx, func() ([]byte, error) { return fetchBodyOnce(ctx, client, host, rawURL, max, headers) })
+}
+
+// httpStatusError is a non-200 answer of a source; its code decides whether it is worth asking again.
+type httpStatusError struct {
+	msg  string
+	code int
+}
+
+func (e *httpStatusError) Error() string { return e.msg }
+
+// sourceRetryDelay is the first wait before asking a source again; it doubles on each retry.
+var sourceRetryDelay = 2 * time.Second
+
+// withSourceRetry asks a source up to three times when it answers with an overload or rate-limit status
+// (429, 498, 502, 503, 504): one slow public source must not drop its whole coverage from the report.
+func withSourceRetry(ctx context.Context, fn func() ([]byte, error)) ([]byte, error) {
+	for i := 0; ; i++ {
+		body, err := fn()
+		var he *httpStatusError
+		if err == nil || i >= 2 || ctx.Err() != nil || !errors.As(err, &he) || !slices.Contains([]int{429, 498, 502, 503, 504}, he.code) {
+			return body, err
+		}
+		select {
+		case <-ctx.Done():
+			return body, err
+		case <-time.After(sourceRetryDelay << i):
+		}
+	}
+}
+
+func fetchBodyOnce(ctx context.Context, client *http.Client, host, rawURL string, max int64, headers map[string]string) ([]byte, error) {
 	if client == nil {
 		client = &http.Client{}
 		if dnsServersOverride() != nil { // source hosts are resolved by the user's resolvers too
@@ -46,6 +78,7 @@ func fetchBodyH(ctx context.Context, client *http.Client, host, rawURL string, m
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Set("User-Agent", "tyrecon/"+Version) // public sources throttle anonymous default clients first
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -55,7 +88,7 @@ func fetchBodyH(ctx context.Context, client *http.Client, host, rawURL string, m
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s HTTP %d", host, resp.StatusCode)
+		return nil, &httpStatusError{fmt.Sprintf("%s HTTP %d", host, resp.StatusCode), resp.StatusCode}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, max+1))
 	if err != nil {
@@ -142,6 +175,28 @@ func (p HackerTarget) Find(ctx context.Context, domain string) ([]Finding, error
 		if name, ok := scopedName(host, domain); ok {
 			out = append(out, Finding{name, "hackertarget:hostsearch"})
 		}
+	}
+	return out, nil
+}
+
+// RapidDNS is a no-key passive DNS source read from its HTML page: a backup for when crt.sh or HackerTarget
+// are down. Its names are only candidates, like every other source; DNS validation decides.
+type RapidDNS struct{ Client *http.Client }
+
+func (RapidDNS) Name() string { return "RapidDNS (DNS pasivo)" }
+
+func (p RapidDNS) Find(ctx context.Context, domain string) ([]Finding, error) {
+	root, err := NormalizeDomain(domain)
+	if err != nil || root != domain {
+		return nil, errors.New("dominio inválido para RapidDNS")
+	}
+	body, err := fetchBody(ctx, p.Client, "rapiddns.io", "https://rapiddns.io/subdomain/"+url.PathEscape(domain)+"?full=1", 8<<20)
+	if err != nil {
+		return nil, err
+	}
+	var out []Finding
+	for _, h := range harvestHosts(string(body), domain) {
+		out = append(out, Finding{Name: h, Reference: "rapiddns:subdomain"})
 	}
 	return out, nil
 }

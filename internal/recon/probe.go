@@ -31,7 +31,7 @@ type probe struct {
 const httpGet = "GET %s HTTP/1.0\r\nHost: localhost\r\nUser-Agent: tyrecon\r\nConnection: close\r\n\r\n"
 
 // SSH, SMTP (25 and 587 in clear), POP3 and IMAP are passive reads: nothing is sent. Implicit-TLS ports (465, 993, 995) have no probe.
-// shortcut: SMB, RPC, NetBIOS, Oracle, MSSQL and MongoDB have no probe and stay "sin confirmar"; see ROADMAP.md.
+// Known limit: SMB, RPC, NetBIOS, Oracle, MSSQL and MongoDB have no probe and stay "sin confirmar"; see ROADMAP.md.
 var probes = []probe{
 	{21, "FTP", nil, 256, func(b []byte) string {
 		// SMTP (and transparent proxies) also greet with 220: demand FTP wording and refuse SMTP.
@@ -260,7 +260,7 @@ func probeBytesErr(ctx context.Context, c net.Conn, p probe) (out []byte, lost e
 	deadline := time.Now().Add(probeWait)
 	_ = c.SetDeadline(deadline)
 	if p.tls {
-		// shortcut: no certificate verification, because this is reconnaissance of the service type
+		// Known limit: no certificate verification, because this is reconnaissance of the service type
 		// (targets usually have self-signed certs) and only a fixed GET / with no credentials is sent.
 		tc := tls.Client(c, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12})
 		if err := tc.HandshakeContext(ctx); err != nil {

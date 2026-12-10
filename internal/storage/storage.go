@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"runtime"
 	"sort"
 	"time"
 
@@ -15,16 +16,24 @@ import (
 type DB struct{ *sql.DB }
 
 func Open(path string) (*DB, error) {
+	if fi, e := os.Lstat(path); e == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("la base de historial %s es un enlace simbólico; no se usa", path)
+	}
+	f, e := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0600) // created private; chmod goes through the open handle, not the name
+	if e != nil {
+		return nil, e
+	}
+	if e = f.Chmod(0600); e != nil && runtime.GOOS != "windows" {
+		f.Close()
+		return nil, e
+	}
+	f.Close()
 	db, e := sql.Open("sqlite", path)
 	if e != nil {
 		return nil, e
 	}
 	db.SetMaxOpenConns(1)
 	if _, e = db.Exec(`CREATE TABLE IF NOT EXISTS scans(id TEXT PRIMARY KEY, domain TEXT NOT NULL, started TEXT NOT NULL, result BLOB NOT NULL); CREATE INDEX IF NOT EXISTS scans_domain ON scans(domain,started DESC)`); e != nil {
-		db.Close()
-		return nil, e
-	}
-	if e = os.Chmod(path, 0600); e != nil {
 		db.Close()
 		return nil, e
 	}

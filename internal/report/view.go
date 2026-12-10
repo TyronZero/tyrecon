@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -44,9 +45,9 @@ func relName(name, domain string) string {
 
 // affected is one entry of a finding: an asset, an IP or the domain, with optional parts (ports).
 type affected struct {
-	Label  string
-	Parts  []string
-	Detail string
+	Label   string
+	Parts   []string
+	Details []string // every distinct detail of this place, in order
 }
 
 func (a affected) String() string {
@@ -336,10 +337,16 @@ func groupFindings(r recon.Result) []findingGroup {
 				if part != "" {
 					g.Affected[k].Parts = append(g.Affected[k].Parts, part)
 				}
+				if detail != "" && !slices.Contains(g.Affected[k].Details, detail) { // never drop a different detail
+					g.Affected[k].Details = append(g.Affected[k].Details, detail)
+				}
 				return
 			}
 		}
-		a := affected{Label: label, Detail: detail}
+		a := affected{Label: label}
+		if detail != "" {
+			a.Details = []string{detail}
+		}
 		if part != "" {
 			a.Parts = []string{part}
 		}
@@ -347,7 +354,12 @@ func groupFindings(r recon.Result) []findingGroup {
 	}
 	for _, i := range r.Issues {
 		if m := reUnconfirmed.FindStringSubmatch(i.Title); m != nil {
-			add(i.Severity, "Puertos abiertos sin confirmar", "la IP acepta conexiones en cualquier puerto y el servicio no respondió con el protocolo esperado", m[2], m[1]+" "+m[3])
+			// The service name goes into the part; the wording of the cause stays exact (catch-all confirmed or undecided).
+			title, detail := "Puertos abiertos sin confirmar", strings.Replace(i.Detail, " como "+m[1], " con el protocolo esperado", 1)
+			if strings.HasPrefix(i.Detail, "se perdió la conexión") {
+				title = "Puertos abiertos sin confirmar, comprobación de catch-all interrumpida"
+			}
+			add(i.Severity, title, detail, m[2], m[1]+" "+m[3])
 		} else if m := reIPIssue.FindStringSubmatch(i.Title); m != nil {
 			add(i.Severity, "IP que "+m[2], i.Detail, m[1], "")
 		} else {
@@ -364,16 +376,16 @@ func groupFindings(r recon.Result) []findingGroup {
 		g := &groups[gi]
 		same := true
 		for _, a := range g.Affected {
-			same = same && a.Detail == g.Affected[0].Detail
+			same = same && slices.Equal(a.Details, g.Affected[0].Details)
 		}
-		if same {
-			g.Detail = g.Affected[0].Detail
+		if same && len(g.Affected[0].Details) <= 1 {
+			if len(g.Affected[0].Details) == 1 {
+				g.Detail = g.Affected[0].Details[0]
+			}
 			continue
 		}
 		for k := range g.Affected {
-			if d := g.Affected[k].Detail; d != "" {
-				g.Affected[k].Parts = append([]string{d}, g.Affected[k].Parts...)
-			}
+			g.Affected[k].Parts = append(slices.Clone(g.Affected[k].Details), g.Affected[k].Parts...)
 		}
 	}
 	sort.SliceStable(groups, func(x, y int) bool {

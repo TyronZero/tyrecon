@@ -27,7 +27,7 @@ var cgnat = netip.MustParsePrefix("100.64.0.0/10")
 // publicOnlyClient refuses to connect to non-public addresses, checked at dial
 // time so DNS rebinding cannot slip past ValidateDNS. Proxy is disabled so the
 // check sees the real destination.
-// shortcut: 6to4/NAT64 prefixes are not unwrapped, add if such targets matter.
+// Known limit: 6to4/NAT64 prefixes are not unwrapped, add if such targets matter.
 func publicOnlyClient() *http.Client {
 	dialer := publicOnlyDialer()
 	tr := http.DefaultTransport.(*http.Transport).Clone()

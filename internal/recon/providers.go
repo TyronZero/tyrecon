@@ -54,29 +54,35 @@ func (p CRTSH) Find(ctx context.Context, domain string) ([]Finding, error) {
 		}
 		return nil
 	}
-	req, e := http.NewRequestWithContext(ctx, "GET", "https://crt.sh/?q=%25."+domain+"&output=json", nil)
+	body, e := withSourceRetry(ctx, func() ([]byte, error) {
+		req, e := http.NewRequestWithContext(ctx, "GET", "https://crt.sh/?q=%25."+domain+"&output=json", nil)
+		if e != nil {
+			return nil, e
+		}
+		resp, e := safeClient.Do(req)
+		if e != nil {
+			return nil, e
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != 200 {
+			return nil, &httpStatusError{fmt.Sprintf("HTTP %d", resp.StatusCode), resp.StatusCode}
+		}
+		const maxBody = 8 << 20
+		body, e := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+		if e != nil {
+			return nil, e
+		}
+		if len(body) > maxBody {
+			return nil, errors.New("respuesta excesiva")
+		}
+		return body, nil
+	})
 	if e != nil {
 		return nil, e
-	}
-	resp, e := safeClient.Do(req)
-	if e != nil {
-		return nil, e
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	var rows []struct {
 		Name string `json:"name_value"`
 		ID   int64  `json:"id"`
-	}
-	const maxBody = 8 << 20
-	body, e := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
-	if e != nil {
-		return nil, e
-	}
-	if len(body) > maxBody {
-		return nil, errors.New("respuesta excesiva")
 	}
 	if e = json.Unmarshal(body, &rows); e != nil {
 		return nil, e
