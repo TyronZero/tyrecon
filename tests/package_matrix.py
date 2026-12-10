@@ -17,7 +17,7 @@ class PackageMatrixTest(unittest.TestCase):
                             '--target', 'linux/amd64', '--target', 'windows/amd64'],
                            cwd=ROOT, check=True, env=os.environ.copy())
             output = Path(directory)
-            archives = sorted(output.glob('tyrecon_0.1.1_*'))
+            archives = sorted(output.glob('tyrecon_0.2.0_*'))
             self.assertEqual(len(archives), 2)
             checks = (output / 'checksums.sha256').read_text()
             for archive in archives:

@@ -10,7 +10,7 @@ go_binary=${TYRECON_GO_BIN:-go}
 mkdir -p -- "$output"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-bundle="$work/tyrecon_0.1.1_linux_amd64"
+bundle="$work/tyrecon_0.2.0_linux_amd64"
 mkdir -p "$bundle"
 (cd "$project_root" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 "$go_binary" build -trimpath -ldflags='-s -w' -o "$bundle/tyrecon" ./cmd/tyrecon)
 TYRECON_GO_BIN="$go_binary" python3 "$project_root/scripts/sbom.py" "$bundle/tyrecon" "$bundle/sbom.cdx.json"
@@ -18,7 +18,7 @@ cp "$project_root/README.md" "$project_root/README.es.md" "$project_root/LICENSE
 cp "$project_root/scripts/install-local.sh" "$project_root/scripts/install-local.ps1" "$bundle/"
 cp -r "$project_root/examples" "$bundle/"
 (cd "$bundle" && sha256sum tyrecon > binary-checksums.sha256)
-archive="$output/tyrecon_0.1.1_linux_amd64.tar.gz"
-tar -C "$work" -czf "$archive" tyrecon_0.1.1_linux_amd64
+archive="$output/tyrecon_0.2.0_linux_amd64.tar.gz"
+tar -C "$work" -czf "$archive" tyrecon_0.2.0_linux_amd64
 (cd "$output" && sha256sum "$(basename "$archive")" > checksums.sha256)
 echo "$archive"

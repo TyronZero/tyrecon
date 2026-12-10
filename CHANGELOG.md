@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0 - preview (2026-12-10)
+
 ### Added
 - English and Spanish across the console, the command line and the reports (HTML, PDF, Markdown, CSV). It follows `LANG`; choose it with `--lang`, `language:` in the configuration, `TYRECON_LANG` or `ctrl+l` in the console. Stored data keeps its Spanish identifiers, and a saved scan can be regenerated in either language.
 - The HTML report is responsive: tables become stacked cards on phones, nothing overflows the viewport and long names wrap.
