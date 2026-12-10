@@ -100,7 +100,7 @@ func TestResultTabsSwitchAndKeepTheirOwnCursor(t *testing.T) {
 	}
 	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("3")})
 	m = next.(tuiModel)
-	if m.tab != 2 || m.cursor != 0 || !strings.Contains(m.View(), "22 443") || !strings.Contains(m.View(), "compartida") {
+	if m.tab != 2 || m.cursor != 0 || !strings.Contains(m.View(), "22, 443") || !strings.Contains(m.View(), "compartida") {
 		t.Fatalf("IP tab not shown: tab=%d", m.tab)
 	}
 	m, _ = press(m, tea.KeyShiftTab)

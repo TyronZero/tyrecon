@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/TyronZero/tyrecon/internal/i18n"
 	"hash/fnv"
 	"math"
 	"os"
@@ -236,7 +237,7 @@ func (m tuiModel) withRadar(stages string) string {
 		return stages
 	}
 	const left = radarLeft
-	caption := faint.Render(" radar · " + strconv.Itoa(len(m.blips)) + " nombres")
+	caption := faint.Render(i18n.T(" radar · ") + strconv.Itoa(len(m.blips)) + i18n.T(" nombres"))
 	panel := lipgloss.JoinVertical(lipgloss.Left, m.radar(), caption)
 	return lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.NewStyle().Width(left).Render(stages), panel) + "\n"
 }

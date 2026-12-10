@@ -10,7 +10,7 @@ Created by **TyZero**, under the **TyZero Security** brand.
 
 You give it a domain, for example `mycompany.com`. tyrecon looks for the addresses that hang from it (such as `shop.mycompany.com` or `mail.mycompany.com`), checks which ones are online today, and flags signs worth a look: old software, open admin panels, badly configured email records, and more. When it finishes it saves a report as PDF and HTML that you can open and share.
 
-Everything it flags is a **lead to check, not a confirmed vulnerability**.
+Findings come from automated checks and are not validated manually.
 
 ## Use it responsibly
 
@@ -93,6 +93,7 @@ On Linux and Mac, `make install` puts it in `~/.local/bin`.
    - Windows: `mkdir $HOME\tyrecon; cd $HOME\tyrecon`
 2. Type `tyrecon` and press Enter. The program screen opens.
 3. Type the domain (for example `mycompany.com`) and press Enter. A URL works too. While you type, it shows which domain it will scan.
+   The program then asks whether you are authorized to scan it. Answer `s` for the full scan, or `p` to scan without connecting to the ports of the servers its names point to. `esc` goes back.
 4. The first time it asks for your name; it appears in the report as the analyst.
 5. Wait. You will see live progress. `Esc` cancels and keeps what was already found.
 6. When it finishes you see the results. `Tab` switches between **assets**, **findings** and **IPs**; `/` searches; `q` quits.
@@ -101,6 +102,16 @@ On Linux and Mac, `make install` puts it in `~/.local/bin`.
 If you prefer not to use the screen: `tyrecon scan mycompany.com`
 
 There is a [sample report](examples/demo-report.pdf) built from invented data so you can see what it looks like.
+
+### Language
+
+The program and its reports are available in English and Spanish. It follows your system language (`LANG`) and falls back to Spanish. To choose one:
+
+- In the program screen, press `ctrl+l` at any time to switch between Spanish and English.
+- `tyrecon --lang en scan mycompany.com` (or `--lang es`) for a single run.
+- `language: en` in the configuration file, or `TYRECON_LANG=en` in the environment.
+
+The language of the report is the one active when it is generated, so a saved scan can be regenerated in the other language with `tyrecon --lang en report ID`. The stored data (`results.json`) always keeps the Spanish identifiers, so it does not change with the language. The HTML report adapts to phones and tablets.
 
 ## What the results mean
 
@@ -111,7 +122,15 @@ There is a [sample report](examples/demo-report.pdf) built from invented data so
 | **nxdomain** / no resolution | It no longer exists, or could not be checked. |
 | **Riesgo** (risk) alta / media / baja | A hint about what to look at first. It is not an official rating. |
 
-The **scan status** can be *completo* (complete), *completo con avisos* (complete with notices), *parcial* (partial) or *interrumpido* (interrupted). *Complete with notices* is common: one public source (often an archive such as crt.sh or Wayback) was down, but the others worked, so the result is reliable; the report says which source failed. *Partial* means that every source failed or some names could not be checked in time, so something may be missing.
+A risky open port (for example Redis or a database) is shown as **confirmed** when tyrecon read the service's own greeting, and as **unconfirmed** when the port merely accepted a connection. Some addresses accept connections on every port (a firewall or proxy that answers for everything); tyrecon marks them as *catch-all*, keeps their ports but does not trust them, and reports one medium finding instead of many high ones.
+
+Behind a VPN, NAT or virtual machine the system resolver can time out for most names. Use `tyrecon scan example.com --dns 1.1.1.1,8.8.8.8` (or `dns:` in the configuration) to use your own resolvers for the whole scan; without it, tyrecon slows down by itself when timeouts pile up and, if the system resolver fails in bulk, retries only the failed names once against public resolvers. Repetitive technical errors (timeouts, Cloudflare 52x) are grouped in a final "Resumen técnico" of the reports; `results.json` and `inventory.csv` keep all of them.
+
+### If the connection drops
+
+tyrecon checks that you are online before a `passive` or `standard` scan and watches the connection during the port, web and declared-range phases. If it drops, the phase waits (up to `--espera-red`, 60 seconds by default; `0` does not wait) and re-checks only what failed. What could not be checked is never reported as closed or as "no web service": the scan ends `parcial` and the first limitation says what is missing. A target that simply filters your probes is not a lost connection. If your network blocks the public test destinations, tyrecon uses your DNS resolvers as the reference instead. A source that failed is tried once more when you resume. On Windows the checkpoint folder must belong to your user; its access list is not inspected beyond that. After every clean phase a checkpoint is saved next to the history database (`--sin-checkpoint` disables it); if the process was killed, Ctrl+C'd or the connection did not return, continue with `tyrecon scan example.com --reanudar` (or `--reanudar=ID`). A checkpoint older than 24 hours is flagged as possibly stale.
+
+The **scan status** can be *completo* (complete), *completo con avisos* (complete with notices), *parcial* (partial) or *interrumpido* (interrupted). *Complete with notices* is common: one public source (often an archive such as crt.sh or Wayback) was down, but the others worked, so the result is reliable; the report says which source failed. *Partial* means that every source failed, the DNS resolver mostly did not answer (half or more of at least 20 queries), the root domain does not exist (NXDOMAIN) and no assets are known (probably a typo), or some names could not be checked in time, so something may be missing.
 
 ## Update
 
@@ -146,5 +165,5 @@ Version 0.1.0. It has been tested thoroughly on Linux. On Windows it has been ch
 ## More information
 
 - [Technical reference](docs/technical.md): commands, configuration, what each scan does and environment variables.
-- [How it was verified](docs/verification.md) and the [roadmap](ROADMAP.md).
+- [Testing and platform support](docs/verification.md) and the [roadmap](ROADMAP.md).
 - License: [GNU AGPL-3.0](LICENSE). Dependencies keep their own licenses in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

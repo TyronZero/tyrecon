@@ -1,0 +1,2 @@
+# Probe fixtures are captured network bytes: never convert their line endings.
+fixtures/probes/*.bin -text

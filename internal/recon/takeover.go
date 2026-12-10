@@ -4,7 +4,7 @@ import "strings"
 
 // takeSig is a service where a CNAME to an unclaimed resource can be taken over.
 // Markers are the public "no such resource" texts of each service.
-// shortcut: a hand-picked list of well known services; a match is only ever "posible".
+// Known limit: a hand-picked list of well known services; a match is only ever "posible".
 type takeSig struct {
 	service  string
 	suffixes []string

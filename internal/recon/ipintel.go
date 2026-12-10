@@ -3,10 +3,13 @@ package recon
 import (
 	"context"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -24,6 +27,52 @@ type IPInfo struct {
 	// Declared marks addresses inside a block the operator declared as the target's own.
 	Declared bool       `json:"declared,omitempty"`
 	Web      []WebCheck `json:"web,omitempty"`
+	// CatchAll marks an address that accepts connections on any port (firewall, proxy or tarpit):
+	// its open ports prove nothing until a banner confirms them.
+	CatchAll bool `json:"catch_all,omitempty"`
+	// PortsIncomplete marks an address whose port or canary checks could not finish because the connection
+	// was lost: its closed ports are unknown, never "closed".
+	PortsIncomplete bool `json:"ports_incomplete,omitempty"`
+	// CatchAllUnknown marks an address whose canary check could not finish (connection lost): whether it accepts
+	// everything is undecided, so its open ports without banner are not reported as plainly exposed.
+	CatchAllUnknown bool `json:"catch_all_unknown,omitempty"`
+	// BannerUnchecked lists open ports whose banner check could not run because the connection was lost.
+	BannerUnchecked []int `json:"banner_unchecked,omitempty"`
+	// Verified maps an open port to the short banner that confirmed its service.
+	Verified map[int]string `json:"verified,omitempty"`
+}
+
+// PortsLabel lists the open ports, marking those confirmed by banner and catch-all addresses.
+func (i IPInfo) PortsLabel() string {
+	if len(i.OpenPorts) == 0 {
+		if i.PortsIncomplete {
+			return "sin comprobar (conexión perdida)"
+		}
+		return "-"
+	}
+	s := make([]string, len(i.OpenPorts))
+	for k, p := range i.OpenPorts {
+		s[k] = strconv.Itoa(p)
+		if _, ok := i.Verified[p]; ok {
+			s[k] += " (confirmado)"
+		}
+	}
+	for k, p := range i.OpenPorts {
+		if slices.Contains(i.BannerUnchecked, p) {
+			s[k] += " (banner sin comprobar)"
+		}
+	}
+	out := strings.Join(s, ", ")
+	if i.CatchAllUnknown {
+		out += " [no se pudo descartar que acepte todo: conexión perdida]"
+	}
+	if i.PortsIncomplete {
+		out += " [faltan puertos por comprobar: conexión perdida]"
+	}
+	if i.CatchAll {
+		out += " [acepta todo: sin confirmar no es fiable]"
+	}
+	return out
 }
 
 const (
@@ -63,11 +112,34 @@ func inRanges(ip netip.Addr, ranges []netip.Prefix) bool {
 }
 
 const (
-	maxIPs       = 400
-	maxBlocks    = 12
-	connectWait  = 1500 * time.Millisecond
-	maxPortTasks = 20000
+	maxIPs      = 400
+	maxBlocks   = 12
+	connectWait = 1500 * time.Millisecond
+	// tarpitMin: this many open scanned ports only raises an informative issue; CatchAll comes from canaries alone.
+	tarpitMin = 16
 )
+
+// maxPortTasks caps the TCP connects of one scan; a variable so tests can shrink it.
+var maxPortTasks = 20000
+
+// dialPort connects to one TCP port of an address; a variable so tests can redirect it.
+var dialPort = func(ctx context.Context, ip string, port int) (net.Conn, error) {
+	d := net.Dialer{Timeout: connectWait}
+	return d.DialContext(ctx, "tcp", net.JoinHostPort(ip, strconv.Itoa(port)))
+}
+
+// canaryPorts are ports no host should have open: port 1 and two distinct random high ones.
+// A catch-all address connects on all of them; a real service can sit on at most one random port.
+var canaryPorts = func() []int {
+	a, b := 40000+rand.IntN(20000), 40000+rand.IntN(19999)
+	if b >= a {
+		b++
+	}
+	return []int{1, a, b}
+}
+
+// canaryHits is how many canaries must connect to mark an address CatchAll.
+const canaryHits = 2
 
 var scanPorts = []int{21, 22, 23, 25, 53, 80, 110, 111, 135, 139, 143, 389, 443, 445, 465, 587, 993, 995, 1433, 1521, 2049, 2375, 3000,
 	3306, 3389, 5432, 5900, 6379, 8080, 8443, 9200, 11211, 27017}
@@ -205,14 +277,16 @@ func sweepBlock(ctx context.Context, pl ptrLookup, block netip.Prefix, l Limits,
 }
 
 // scanOwnPorts does a plain TCP connect on common ports of non-shared addresses.
-// shortcut: connect scan only, no banners or service detection.
+// Known limit: connect scan plus read-only banner probes on risky ports only (probe.go), no general service detection.
 func scanOwnPorts(ctx context.Context, infos []IPInfo, l Limits, send func(Event)) {
 	type task struct{ ip, port int }
 	var tasks []task
+	var scanned []int // addresses inside the task budget: only these get canaries
 	for i, in := range infos {
-		if in.Shared {
+		if in.Shared || len(tasks) >= maxPortTasks {
 			continue
 		}
+		scanned = append(scanned, i)
 		for pi := range scanPorts {
 			if len(tasks) < maxPortTasks {
 				tasks = append(tasks, task{i, pi})
@@ -223,28 +297,96 @@ func scanOwnPorts(ctx context.Context, infos []IPInfo, l Limits, send func(Event
 		return
 	}
 	send(Event{Stage: "puertos", Kind: "start", Total: len(tasks), Msg: "TCP en IP propias (sin CDN/nube)"})
+	// Canary: an address that connects on most ports nobody opens accepts everything (one open port is a real service).
+	g := netGateFrom(ctx)
+	incC := g.forEach(ctx, len(scanned), 16, 0, func(ctx context.Context, n int) error {
+		i := scanned[n]
+		hits := 0
+		var lost error
+		for _, p := range canaryPorts() { // 3 sequential connects per address: bounded by the 16 workers
+			if c, err := dialPort(ctx, infos[i].IP, p); err == nil {
+				_ = c.Close()
+				hits++
+			} else if isNetLoss(err) {
+				lost = err
+			}
+		}
+		infos[i].CatchAll = hits >= canaryHits // each worker owns its own index
+		if hits >= canaryHits {
+			return nil
+		}
+		return lost // no signal because the network may be gone: undecided, not "not catch-all"
+	})
+	for _, n := range incC {
+		infos[scanned[n]].PortsIncomplete = true
+		infos[scanned[n]].CatchAllUnknown = true
+	}
+	g.tally("canarios", len(incC), len(scanned))
 	var mu sync.Mutex
 	done := 0
-	forEach(ctx, len(tasks), 64, 200, func(ctx context.Context, n int) {
+	incP := g.forEach(ctx, len(tasks), 64, 200, func(ctx context.Context, n int) error {
 		t := tasks[n]
-		addr := net.JoinHostPort(infos[t.ip].IP, fmt.Sprint(scanPorts[t.port]))
-		d := net.Dialer{Timeout: connectWait}
-		c, err := d.DialContext(ctx, "tcp", addr)
+		c, err := dialPort(ctx, infos[t.ip].IP, scanPorts[t.port])
 		mu.Lock()
 		if err == nil {
 			_ = c.Close()
 			infos[t.ip].OpenPorts = append(infos[t.ip].OpenPorts, scanPorts[t.port])
 		}
 		done++
-		dn := done
+		dn := min(done, len(tasks)) // a retried operation is counted again
 		mu.Unlock()
 		if dn%50 == 0 || dn == len(tasks) {
 			send(Event{Stage: "puertos", Kind: "progress", Done: dn, Total: len(tasks)})
 		}
+		return err
 	})
+	for _, n := range incP {
+		infos[tasks[n].ip].PortsIncomplete = true // never reported as closed
+	}
+	g.tally("puertos", len(incP), len(tasks))
+	type vtask struct {
+		ip int
+		p  probe
+	}
+	var vt []vtask
 	for i := range infos {
 		sort.Ints(infos[i].OpenPorts)
+		for _, port := range infos[i].OpenPorts {
+			if p, ok := probeFor(port); ok {
+				vt = append(vt, vtask{i, p})
+			}
+		}
 	}
+	incV := g.forEach(ctx, len(vt), 32, 100, func(ctx context.Context, n int) error {
+		t := vt[n]
+		c, err := dialPort(ctx, infos[t.ip].IP, t.p.port)
+		if err != nil {
+			return err // a lost connection leaves the banner unchecked; a refusal just means no banner
+		}
+		ev, perr := probeConnErr(ctx, c, t.p)
+		if tp, ok := tlsProbeFor(t.p.port); ev == "" && ok {
+			if c, err := dialPort(ctx, infos[t.ip].IP, tp.port); err == nil {
+				ev, perr = probeConnErr(ctx, c, tp)
+			} else {
+				perr = err
+			}
+		}
+		if ev != "" {
+			mu.Lock()
+			if infos[t.ip].Verified == nil {
+				infos[t.ip].Verified = map[int]string{}
+			}
+			infos[t.ip].Verified[t.p.port] = ev
+			mu.Unlock()
+			return nil
+		}
+		return perr // a connection lost mid-banner (or on the TLS retry) is unchecked, not "no banner"
+	})
+	for _, n := range incV {
+		t := vt[n]
+		infos[t.ip].BannerUnchecked = append(infos[t.ip].BannerUnchecked, t.p.port) // never "sin confirmar" nor an alarm
+	}
+	g.tally("sondas", len(incV), len(vt))
 	send(Event{Stage: "puertos", Kind: "done", Done: len(tasks), Total: len(tasks)})
 }
 
@@ -295,29 +437,39 @@ func sweepDeclared(ctx context.Context, infos []IPInfo, pl ptrLookup, ranges []n
 			learn(ptrs)
 		}
 	})
-	forEach(ctx, len(addrs)*len(discoveryPorts), 64, 200, func(ctx context.Context, n int) {
+	incR := netGateFrom(ctx).forEach(ctx, len(addrs)*len(discoveryPorts), 64, 200, func(ctx context.Context, n int) error {
 		i, pi := n/len(discoveryPorts), n%len(discoveryPorts)
+		mu.Lock()
 		if alive[i] {
-			mu.Lock()
 			done++
 			mu.Unlock()
-			return
+			return nil
 		}
+		mu.Unlock()
 		d := net.Dialer{Timeout: connectWait}
-		if c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(addrs[i].String(), fmt.Sprint(discoveryPorts[pi]))); err == nil {
+		c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(addrs[i].String(), fmt.Sprint(discoveryPorts[pi])))
+		if err == nil {
 			_ = c.Close()
-			mu.Lock()
-			alive[i] = true
-			mu.Unlock()
 		}
 		mu.Lock()
+		if err == nil {
+			alive[i] = true
+		}
 		done++
-		dn := done
+		dn := min(done, len(addrs)*len(discoveryPorts))
 		mu.Unlock()
 		if dn%200 == 0 {
 			send(Event{Stage: "rangos", Kind: "progress", Done: dn, Total: len(addrs) * len(discoveryPorts)})
 		}
+		return err
 	})
+	unknown := 0
+	for _, n := range incR {
+		if !alive[n/len(discoveryPorts)] { // another port answered: the host is known to be alive
+			unknown++
+		}
+	}
+	netGateFrom(ctx).tally("rangos", unknown, len(addrs)*len(discoveryPorts))
 	have := map[string]int{}
 	for i, in := range infos {
 		have[in.IP] = i
@@ -355,17 +507,25 @@ func fingerprintDeclared(ctx context.Context, infos []IPInfo, scope string, l Li
 			}
 		}
 	}
-	client := publicOnlyClient()
+	client := declaredClient()
 	client.Timeout = 10 * time.Second
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	var mu sync.Mutex
-	var names []discoveredName
-	forEach(ctx, len(tasks), l.WebWorkers, l.WebQPS, func(ctx context.Context, n int) {
+	checks := make([]WebCheck, len(tasks))
+	inc := netGateFrom(ctx).forEach(ctx, len(tasks), l.WebWorkers, l.WebQPS, func(ctx context.Context, n int) error {
 		t := tasks[n]
-		c := fetchWeb(ctx, client, webEndpoint{webPortSchemes[t.port], t.port}, infos[t.i].IP, scope)
-		mu.Lock()
-		defer mu.Unlock()
-		infos[t.i].Web = append(infos[t.i].Web, c)
+		checks[n] = fetchWeb(ctx, client, webEndpoint{webPortSchemes[t.port], t.port}, infos[t.i].IP, scope)
+		return checks[n].netErr
+	})
+	for _, n := range inc {
+		checks[n] = WebCheck{Scheme: webPortSchemes[tasks[n].port], Port: tasks[n].port, Error: "no comprobado: se perdió la conexión", netErr: checks[n].netErr}
+	}
+	netGateFrom(ctx).tally("huellas", len(inc), len(tasks))
+	var names []discoveredName
+	for n, c := range checks { // task order: the result no longer depends on which worker finished first
+		if c.Scheme == "" {
+			continue // never run (scan ended)
+		}
+		infos[tasks[n].i].Web = append(infos[tasks[n].i].Web, c)
 		for _, s := range append(append([]string{}, c.CertSANs...), c.Hosts...) {
 			if nm, err := NormalizeAsset(s, scope); err == nil && nm == s {
 				source := "ip-web"
@@ -375,6 +535,9 @@ func fingerprintDeclared(ctx context.Context, infos []IPInfo, scope string, l Li
 				names = append(names, discoveredName{s, source})
 			}
 		}
-	})
+	}
 	return names
 }
+
+// declaredClient builds the HTTP client of the by-IP fingerprint; a variable so tests can use a fake transport.
+var declaredClient = publicOnlyClient

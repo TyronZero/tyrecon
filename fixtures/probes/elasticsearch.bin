@@ -1,0 +1,18 @@
+HTTP/1.0 200 OK
+X-elastic-product: Elasticsearch
+content-type: application/json
+content-length: 541
+
+{
+  "name" : "b8b413a1c0ad",
+  "cluster_name" : "docker-cluster",
+  "cluster_uuid" : "QAYuenyxT5-LSx20VbWyGQ",
+  "version" : {
+    "number" : "8.13.4",
+    "build_flavor" : "default",
+    "build_type" : "docker",
+    "build_hash" : "da95df118650b55a500dcc181889ac35c6d8da7c",
+    "build_date" : "2024-05-06T22:04:45.107454559Z",
+    "build_snapshot" : false,
+    "lucene_version" : "9.10.0",
+    "minimum_w

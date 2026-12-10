@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TyronZero/tyrecon/internal/i18n"
 	"github.com/TyronZero/tyrecon/internal/recon"
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
@@ -28,7 +29,8 @@ type feedLine struct {
 type tuiState int
 
 const (
-	stInput tuiState = iota
+	stInput   tuiState = iota
+	stConfirm          // asks whether the user is authorized to scan the domain
 	stAnalyst
 	stRunning
 	stDone
@@ -118,7 +120,7 @@ type tuiModel struct {
 func newTUI(c Config, analyst string) tuiModel {
 	in := textinput.New()
 	in.Prompt = "❯ "
-	in.Placeholder = "dominio, URL o IP"
+	in.Placeholder = i18n.T("dominio, URL o IP")
 	in.PromptStyle = title
 	in.PlaceholderStyle = faint
 	in.Cursor.Style = lipgloss.NewStyle().Foreground(cAccent)
@@ -232,7 +234,7 @@ func appendFeed(log []feedLine, e recon.Event) []feedLine {
 	case e.Kind == "start" && e.Stage == "fuentes":
 		tag, msg = "*", "fuente: "+e.Msg
 	case e.Kind == "start":
-		tag, msg = "*", fmt.Sprintf("etapa %s: %d objetivos", stageLabel(e.Stage), e.Total)
+		tag, msg = "*", fmt.Sprintf(i18n.T("etapa %s: %d objetivos"), stageLabel(e.Stage), e.Total)
 		if e.Msg != "" {
 			msg = e.Msg
 		}
@@ -262,6 +264,10 @@ func (m tuiModel) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.reveal > 0 { // any key skips the animation and is still handled
 		m.reveal = 0
 	}
+	if s == "ctrl+l" { // language switch, available on every screen; the next frame is drawn in the other language
+		toggleLanguage()
+		return m, nil
+	}
 	if s == "ctrl+c" || (s == "esc" && m.state == stRunning) {
 		// While scanning, the first press cancels and keeps the partial result.
 		if m.state == stRunning && !m.cancelling {
@@ -276,6 +282,18 @@ func (m tuiModel) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	switch m.state {
 	case stRunning:
+		return m, nil
+	case stConfirm:
+		switch s {
+		case "s", "S", "y", "Y":
+			m.opts.NoPorts = false
+			return m.afterAuth()
+		case "p", "P":
+			m.opts.NoPorts = true // authorized for the names, but no TCP connections to the addresses they point to
+			return m.afterAuth()
+		case "esc", "n", "N":
+			m.state, m.note = stInput, ""
+		}
 		return m, nil
 	case stDetail:
 		if s == "esc" || s == "enter" || s == "q" {
@@ -295,7 +313,7 @@ func (m tuiModel) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.state, m.note = stInput, ""
 		m.input.Reset()
-		m.input.Placeholder = "dominio, URL o IP"
+		m.input.Placeholder = i18n.T("dominio, URL o IP")
 		return m, nil
 	case "enter":
 		return m.submit()
@@ -391,15 +409,19 @@ func (m tuiModel) submit() (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if !configuredScopeAllows(d, m.cfg.AuthorizedDomains) {
-			m.note = "dominio fuera del alcance configurado"
+			m.note = i18n.T("dominio fuera del alcance configurado")
 			return m, nil
 		}
 		m.domain = d
 		m.input.Reset()
-		return m.afterAuth()
+		if listedInScope(d, m.cfg.AuthorizedDomains) { // the configuration already declares this domain as authorized
+			return m.afterAuth()
+		}
+		m.state, m.note = stConfirm, ""
+		return m, nil
 	case stAnalyst:
 		if v == "" {
-			m.note = "este dato es obligatorio"
+			m.note = i18n.T("este dato es obligatorio")
 			return m, nil
 		}
 		m.opts.Analyst = v
@@ -412,14 +434,14 @@ func (m tuiModel) submit() (tea.Model, tea.Cmd) {
 func (m tuiModel) afterAuth() (tea.Model, tea.Cmd) {
 	if m.opts.Analyst == "" {
 		m.state = stAnalyst
-		m.input.Placeholder = "tu nombre o alias"
+		m.input.Placeholder = i18n.T("tu nombre o alias")
 		return m, nil
 	}
 	return m.start()
 }
 
 func (m tuiModel) start() (tea.Model, tea.Cmd) {
-	m.input.Placeholder = "dominio, URL o IP"
+	m.input.Placeholder = i18n.T("dominio, URL o IP")
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel, m.state, m.started = cancel, stRunning, time.Now()
 	m.events, m.prog, m.log, m.cancelling = make(chan recon.Event, 256), map[string]recon.Event{}, nil, false
@@ -440,10 +462,10 @@ func (m tuiModel) start() (tea.Model, tea.Cmd) {
 }
 
 func (m tuiModel) width() int {
-	if m.w < 80 {
+	if m.w <= 0 { // size not known yet
 		return 100
 	}
-	return min(m.w-2, 140)
+	return min(max(m.w-2, 20), 140)
 }
 
 func (m tuiModel) rule() string { return faint.Render(strings.Repeat("─", m.width())) }
@@ -457,7 +479,7 @@ func tag(t string) string {
 func keys(pairs ...string) string {
 	var parts []string
 	for i := 0; i+1 < len(pairs); i += 2 {
-		parts = append(parts, text.Bold(true).Render(pairs[i])+" "+faint.Render(pairs[i+1]))
+		parts = append(parts, text.Bold(true).Render(pairs[i])+" "+faint.Render(i18n.T(pairs[i+1])))
 	}
 	return " " + strings.Join(parts, faint.Render("   "))
 }
@@ -481,9 +503,9 @@ func (m tuiModel) header(full bool) string {
 			avail = m.w
 		}
 		if l := logoSweep(avail, m.sweepPos()); l != "" {
-			return "\n" + revealRows(l, m.reveal) + "\n" + faint.Render("  Reconocimiento de subdominios · DNS, web y TLS  ·  v"+recon.Version) + "\n\n"
+			return "\n" + revealRows(l, m.reveal) + "\n" + faint.Render(i18n.T("  Reconocimiento de subdominios · DNS, web y TLS  ·  v")+recon.Version) + "\n\n"
 		}
-		return "\n" + brand + faint.Render("  v"+recon.Version) + "\n" + faint.Render("   Subdominios, DNS, web y TLS en un solo escaneo") + "\n\n"
+		return "\n" + brand + faint.Render("  v"+recon.Version) + "\n" + faint.Render(i18n.T("   Subdominios, DNS, web y TLS en un solo escaneo")) + "\n\n"
 	}
 	return brand + faint.Render("  v"+recon.Version) + "\n" + m.rule() + "\n"
 }
@@ -521,11 +543,11 @@ func (m tuiModel) targetFeedback() (string, lipgloss.Color) {
 	case p.Err != "":
 		return "   " + faint.Render("…"), cAccent
 	case p.Kind == "ip":
-		return "   " + ok.Render("✓ IP pública") + faint.Render("  · se usará el dominio de su DNS inverso"), cAccent
+		return "   " + ok.Render(i18n.T("✓ IP pública")) + faint.Render(i18n.T("  · se usará el dominio de su DNS inverso")), cAccent
 	case strings.TrimSuffix(strings.ToLower(strings.TrimSpace(v)), ".") != p.Domain:
-		return "   " + ok.Render("✓ "+p.Domain) + faint.Render("  · dominio principal de lo escrito"), cAccent
+		return "   " + ok.Render("✓ "+p.Domain) + faint.Render(i18n.T("  · dominio principal de lo escrito")), cAccent
 	}
-	return "   " + ok.Render("✓ "+p.Domain) + faint.Render("  · dominio principal"), cAccent
+	return "   " + ok.Render("✓ "+p.Domain) + faint.Render(i18n.T("  · dominio principal")), cAccent
 }
 
 func (m tuiModel) View() string {
@@ -534,15 +556,22 @@ func (m tuiModel) View() string {
 	case stInput:
 		b.WriteString(m.header(true))
 		fb, frame := m.targetFeedback()
-		b.WriteString(m.prompt("objetivo", "⏎ lanzar", frame) + "\n" + fb + "\n\n")
-		b.WriteString(faint.Render("   fuentes públicas · DNS · permutaciones · HTTP y TLS · certificados · puertos") + "\n")
-		b.WriteString(faint.Render("   Úselo solo contra sistemas propios o con permiso") + "\n\n")
-		b.WriteString(m.noteLine() + "\n" + m.rule() + "\n" + keys("enter", "lanzar", "esc", "salir"))
+		b.WriteString(m.prompt("objetivo", i18n.T("⏎ lanzar"), frame) + "\n" + fb + "\n\n")
+		b.WriteString(faint.Render(i18n.T("   fuentes públicas · DNS · permutaciones · HTTP y TLS · certificados · puertos")) + "\n")
+		b.WriteString(faint.Render(i18n.T("   Úselo solo contra sistemas propios o con permiso")) + "\n\n")
+		b.WriteString(m.noteLine() + "\n" + m.rule() + "\n" + keys("enter", "lanzar", "esc", "salir", "ctrl+l", "ES/EN"))
+	case stConfirm:
+		b.WriteString(m.header(true))
+		b.WriteString(" " + text.Render(fmt.Sprintf(i18n.T("¿Tiene autorización para escanear %s?"), m.domain)) + "\n\n")
+		for _, l := range wrapText(i18n.T("Se consultarán fuentes públicas y el DNS, y se conectará a los servidores a los que apuntan sus nombres: web, certificados y puertos TCP comunes. Hágalo solo con sistemas propios o con permiso escrito."), m.width()-6, "", 0) {
+			b.WriteString(faint.Render("   "+l) + "\n")
+		}
+		b.WriteString("\n" + m.rule() + "\n" + keysFit(m.width(), "s", "sí, estoy autorizado", "p", "sí, pero sin conectar a puertos", "esc", "volver", "ctrl+l", "ES/EN"))
 	case stAnalyst:
 		b.WriteString(m.header(true))
-		b.WriteString(" " + text.Render("¿Quién ejecuta el escaneo?") + faint.Render("  Saldrá como analista en el informe") + "\n\n")
-		b.WriteString(m.prompt("analista", "⏎ continuar", cAccent) + "\n\n")
-		b.WriteString(m.noteLine() + "\n" + m.rule() + "\n" + keys("enter", "continuar", "esc", "volver"))
+		b.WriteString(" " + text.Render(i18n.T("¿Quién ejecuta el escaneo?")) + faint.Render(i18n.T("  Saldrá como analista en el informe")) + "\n\n")
+		b.WriteString(m.prompt("analista", i18n.T("⏎ continuar"), cAccent) + "\n\n")
+		b.WriteString(m.noteLine() + "\n" + m.rule() + "\n" + keys("enter", "continuar", "esc", "volver", "ctrl+l", "ES/EN"))
 	case stRunning:
 		b.WriteString(m.header(false) + m.runningView())
 	case stDone:
@@ -560,8 +589,8 @@ func (m tuiModel) View() string {
 var stageNames = []struct {
 	id, label string
 	optional  bool
-}{{"fuentes", "Fuentes públicas", false}, {"permutaciones", "Variantes de nombres", true}, {"dns", "Resolución DNS", false}, {"web", "Web y TLS", false},
-	{"recursion", "Subdominios anidados", true}, {"san", "Nombres nuevos hallados", true}, {"ip", "IP y DNS inverso", true}, {"puertos", "Puertos TCP", true}}
+}{{"fuentes", "Fuentes públicas", false}, {"permutaciones", i18n.T("Variantes de nombres"), true}, {"dns", i18n.T("Resolución DNS"), false}, {"web", i18n.T("Web y TLS"), false},
+	{"recursion", i18n.T("Subdominios anidados"), true}, {"san", i18n.T("Nombres nuevos hallados"), true}, {"ip", i18n.T("IP y DNS inverso"), true}, {"puertos", i18n.T("Puertos TCP"), true}}
 
 // stageLabelWidth is the fixed label column: every label must fit it so the bars never shift.
 const stageLabelWidth = 26
@@ -572,7 +601,7 @@ func (m tuiModel) runningView() string {
 	if e, ok := m.prog["fuentes"]; ok && e.Kind == "done" {
 		names = e.Done
 	}
-	b.WriteString(m.statusBar(time.Since(m.started).Round(time.Second).String(), fmt.Sprintf("%d nombres", names), fmt.Sprintf("%d resueltos", m.resolvedN), fmt.Sprintf("%d con web", m.webN), "ritmo "+m.rhythm()) + "\n\n")
+	b.WriteString(m.statusBar(time.Since(m.started).Round(time.Second).String(), fmt.Sprintf(i18n.T("%d nombres"), names), fmt.Sprintf(i18n.T("%d resueltos"), m.resolvedN), fmt.Sprintf(i18n.T("%d con web"), m.webN), i18n.T("ritmo ")+m.rhythm()) + "\n\n")
 	var stages strings.Builder
 	for _, st := range stageNames {
 		e, seen := m.prog[st.id]
@@ -593,7 +622,7 @@ func (m tuiModel) runningView() string {
 		if seen && e.Total > 0 {
 			count = faint.Render(fmt.Sprintf("%d/%d", e.Done, e.Total))
 		}
-		fmt.Fprintf(&stages, " %s %s  %s  %s\n", mark, label.Render(fmt.Sprintf("%-*s", stageLabelWidth, st.label)), bar, count)
+		fmt.Fprintf(&stages, " %s %s  %s  %s\n", mark, label.Render(fmt.Sprintf("%-*s", stageLabelWidth, i18n.T(st.label))), bar, count)
 	}
 	b.WriteString(m.withRadar(stages.String()))
 	b.WriteString("\n" + m.rule() + "\n")
@@ -613,9 +642,9 @@ func (m tuiModel) runningView() string {
 	}
 	b.WriteString(m.rule() + "\n")
 	if m.cancelling {
-		return b.String() + " " + tag("!") + " " + lipgloss.NewStyle().Foreground(cWarn).Render("Cancelando. Se guardará lo encontrado; ctrl+c otra vez para salir")
+		return b.String() + " " + tag("!") + " " + lipgloss.NewStyle().Foreground(cWarn).Render(i18n.T("Cancelando. Se guardará lo encontrado; ctrl+c otra vez para salir"))
 	}
-	return b.String() + keys("esc", "cancelar y conservar lo encontrado")
+	return b.String() + keys("esc", i18n.T("cancelar y conservar lo encontrado"))
 }
 
 func progressBar(done, total, width int) string {
@@ -630,7 +659,7 @@ func (m tuiModel) noteLine() string {
 	if m.note == "" {
 		return " "
 	}
-	return " " + tag("x") + " " + lipgloss.NewStyle().Foreground(cBad).Render(m.note)
+	return " " + tag("x") + " " + lipgloss.NewStyle().Foreground(cBad).Render(i18n.T(m.note))
 }
 
 // primaryWeb returns the first web check that answered (https 443, then http 80, then alternates).
@@ -758,13 +787,15 @@ func (m tuiModel) resultView() string {
 	b.WriteString(m.statusBar("estado "+r.Status, r.FinishedAt.Sub(r.StartedAt).Round(time.Second).String()) + "\n\n")
 	// Five cells of identical width, each with a track of identical length, so the bars are symmetric.
 	const gap = 3
-	cw := max((m.width()-2-4*gap)/5, 14)
+	const minCW = 14
+	perLine := min(max((m.width()-2+gap)/(minCW+gap), 1), 5)
+	cw := max((m.width()-2-(perLine-1)*gap)/perLine, 4)
 	cell := func(label string, n int, c lipgloss.Style) (string, string) {
 		num := fmt.Sprint(n)
 		head := c.Render(label) + strings.Repeat(" ", max(cw-len([]rune(label))-len(num), 1)) + text.Bold(true).Render(num)
 		fill := 0
 		if mx > 0 && n > 0 {
-			fill = max(n*cw/mx, 1)
+			fill = min(max(n*cw/mx, 1), cw)
 		}
 		return head, c.Render(strings.Repeat("━", fill)) + lipgloss.NewStyle().Foreground(cLine).Render(strings.Repeat("─", cw-fill))
 	}
@@ -778,7 +809,11 @@ func (m tuiModel) resultView() string {
 		heads, bars = append(heads, h), append(bars, br)
 	}
 	sep := strings.Repeat(" ", gap)
-	b.WriteString(" " + strings.Join(heads, sep) + "\n " + strings.Join(bars, sep) + "\n\n")
+	for i := 0; i < len(heads); i += perLine {
+		j := min(i+perLine, len(heads))
+		b.WriteString(" " + strings.Join(heads[i:j], sep) + "\n " + strings.Join(bars[i:j], sep) + "\n")
+	}
+	b.WriteString("\n")
 	sev := map[string]int{}
 	for _, i := range r.Issues {
 		sev[i.Severity]++
@@ -791,8 +826,13 @@ func (m tuiModel) resultView() string {
 	dot := func(c lipgloss.Color, n int, label string) string {
 		return lipgloss.NewStyle().Foreground(c).Render("●") + " " + muted.Render(fmt.Sprintf("%d %s", n, label))
 	}
-	fmt.Fprintf(&b, " %s   %s\n\n", text.Render(fmt.Sprintf("%d encontrados · %d vivos · %d IP", len(r.Assets), len(r.Assets)-hidden, len(r.IPInfo))),
-		dot(cBad, sev["alta"], "alta")+"   "+dot(cWarn, sev["media"], "media")+"   "+dot(cMuted, sev["baja"], "baja"))
+	dots := dot(cBad, sev["alta"], "alta") + "   " + dot(cWarn, sev["media"], "media") + "   " + dot(cMuted, sev["baja"], "baja")
+	count := text.Render(fmt.Sprintf(i18n.T("%d encontrados · %d vivos · %d IP"), len(r.Assets), len(r.Assets)-hidden, len(r.IPInfo)))
+	if m.width() < 72 { // both groups do not fit on one line
+		fmt.Fprintf(&b, " %s\n %s\n\n", count, dots)
+	} else {
+		fmt.Fprintf(&b, " %s   %s\n\n", count, dots)
+	}
 	if m.tab != 0 {
 		size := 12
 		if m.h > 0 && m.h-26 > 5 {
@@ -800,18 +840,18 @@ func (m tuiModel) resultView() string {
 		}
 		body, n := m.tabBody(size)
 		b.WriteString(m.tabBar() + "\n" + body + m.rule() + "\n")
-		fmt.Fprintf(&b, "%s\n", faint.Render(fmt.Sprintf(" %d/%d · informes %s", min(m.cursor+1, n), n, m.path)))
-		return b.String() + keys("↑↓", "mover", "tab", "cambiar vista", "1 2 3", "ir a", "n", "nuevo", "q", "salir")
+		b.WriteString(fitLine(fmt.Sprintf(i18n.T("%d/%d · informes %s"), min(m.cursor+1, n), n, m.path), m.width()) + "\n")
+		return b.String() + keysFit(m.width(), "↑↓", "mover", "tab", i18n.T("cambiar vista"), "1 2 3", "ir a", "n", "nuevo", "q", "salir")
 	}
 	rows := m.rows()
 	b.WriteString(m.tabBar() + "\n")
-	search := faint.Render(" / buscar")
+	search := faint.Render(i18n.T(" / buscar"))
 	if m.searching || m.query != "" {
 		cursor := ""
 		if m.searching {
 			cursor = "▌"
 		}
-		search = title.Render(" /") + text.Render(m.query+cursor) + faint.Render(fmt.Sprintf("   %d resultados", len(rows)))
+		search = title.Render(" /") + text.Render(m.query+cursor) + faint.Render(fmt.Sprintf(i18n.T("   %d resultados"), len(rows)))
 	}
 	b.WriteString(search + "\n")
 	size := 12
@@ -821,9 +861,52 @@ func (m tuiModel) resultView() string {
 	start := min(max(m.cursor-size/2, 0), max(len(rows)-size, 0))
 	end := min(start+size, len(rows))
 	end = min(end, start+m.cascadeRows(size))
-	nameW := min(max(m.width()-70, 28), 48)
-	detailW := max(m.width()-nameW-45, 10)
-	b.WriteString(hdr.Render(fmt.Sprintf("  %-*s %-15s %-5s %-11s %-6s %s", nameW, "Subdominio", "IP", "HTTP", "Estado", "Riesgo", "Título · puertos")) + "\n")
+	// Columns drop by priority when the terminal is narrow: title, IP, state and risk go before name and HTTP.
+	W := m.width()
+	showDetail, showIP, showState, showRisk := true, true, true, true
+	used := func() int { // fixed cost of the visible columns besides the name and the title
+		n := 2 + 1 + 5 // cursor+gap, gap, HTTP
+		for _, c := range []struct {
+			on   bool
+			cost int
+		}{{showIP, 16}, {showState, 12}, {showRisk, 7}, {showDetail, 1}} {
+			if c.on {
+				n += c.cost
+			}
+		}
+		return n
+	}
+	const minName, minDetail = 16, 10
+	for _, f := range []*bool{&showDetail, &showRisk, &showState, &showIP} {
+		need := minName
+		if showDetail {
+			need += minDetail
+		}
+		if W-used() >= need {
+			break
+		}
+		*f = false
+	}
+	nameW := min(max(W-used(), 8), 48)
+	if showDetail {
+		nameW = min(min(max(W-70, 28), 48), W-used()-minDetail)
+	}
+	detailW := max(W-nameW-used()-1, 1)
+	hcols := []string{fmt.Sprintf("%-*s", nameW, i18n.T("Subdominio"))}
+	if showIP {
+		hcols = append(hcols, fmt.Sprintf("%-15s", "IP"))
+	}
+	hcols = append(hcols, fmt.Sprintf("%-5s", "HTTP"))
+	if showState {
+		hcols = append(hcols, fmt.Sprintf("%-11s", "Estado"))
+	}
+	if showRisk {
+		hcols = append(hcols, fmt.Sprintf("%-6s", i18n.T("Riesgo")))
+	}
+	if showDetail {
+		hcols = append(hcols, truncate(i18n.T("Título · puertos"), detailW))
+	}
+	b.WriteString(hdr.Render("  "+strings.Join(hcols, " ")) + "\n")
 	for i := start; i < end; i++ {
 		a := rows[i]
 		sel := i == m.cursor
@@ -867,11 +950,24 @@ func (m tuiModel) resultView() string {
 				riskC = cMuted
 			}
 		}
-		b.WriteString(cur + g + seg(nameC, sel, nameW, a.Name) + g + seg(cMuted, false, 15, firstIP(a)) + g + seg(codeC, true, 5, codeS) + g +
-			seg(colors[a.Status], false, 11, "● "+shortState[a.Status]) + g + seg(riskC, true, 6, riskS) + g + seg(cFaint, false, detailW, detail) + "\n")
+		line := cur + g + seg(nameC, sel, nameW, a.Name)
+		if showIP {
+			line += g + seg(cMuted, false, 15, firstIP(a))
+		}
+		line += g + seg(codeC, true, 5, codeS)
+		if showState {
+			line += g + seg(colors[a.Status], false, 11, "● "+shortState[a.Status])
+		}
+		if showRisk {
+			line += g + seg(riskC, true, 6, riskS)
+		}
+		if showDetail {
+			line += g + seg(cFaint, false, detailW, detail)
+		}
+		b.WriteString(line + "\n")
 	}
 	if len(rows) == 0 {
-		b.WriteString(faint.Render("  sin activos para este filtro") + "\n")
+		b.WriteString(faint.Render(i18n.T("  sin activos para este filtro")) + "\n")
 	}
 	for i := end - start; i < size; i++ {
 		b.WriteString("\n")
@@ -884,19 +980,19 @@ func (m tuiModel) resultView() string {
 		}
 	}
 	state := map[bool]string{true: "visibles", false: "ocultos"}[m.unresolved]
-	fmt.Fprintf(&b, "%s\n", faint.Render(fmt.Sprintf(" %d/%d · filtro %s · orden %s · %d sin resolver %s · informes %s",
-		min(m.cursor+1, len(rows)), len(rows), filterNames[m.filter], sortNames[m.sortBy], offscreen, state, m.path)))
-	for _, l := range r.Limitations[:min(len(r.Limitations), 2)] {
-		b.WriteString(" " + tag("!") + " " + faint.Render(truncate(l, m.width()-8)) + "\n")
+	b.WriteString(fitLine(fmt.Sprintf(i18n.T("%d/%d · filtro %s · orden %s · %d sin resolver %s · informes %s"),
+		min(m.cursor+1, len(rows)), len(rows), i18n.T(filterNames[m.filter]), i18n.T(sortNames[m.sortBy]), offscreen, state, m.path), m.width()) + "\n")
+	for _, l := range limitationLines(r.Limitations, m.width()) {
+		b.WriteString(l + "\n")
 	}
-	b.WriteString(keys("↑↓", "mover", "tab", "vista", "enter", "detalle", "/", "buscar", "f", "filtro", "s", "orden", "u", "sin resolver", "n", "nuevo", "q", "salir"))
+	b.WriteString(keysFit(m.width(), "↑↓", "mover", "tab", "vista", "enter", "detalle", "/", "buscar", "f", "filtro", "s", "orden", "u", "sin resolver", "n", "nuevo", "ctrl+l", "ES/EN", "q", "salir"))
 	return b.String()
 }
 
 func (m tuiModel) detailView() string {
 	rows := m.rows()
 	if m.cursor >= len(rows) {
-		return faint.Render("sin selección")
+		return faint.Render(i18n.T("sin selección"))
 	}
 	a := rows[m.cursor]
 	var b strings.Builder
@@ -912,7 +1008,7 @@ func (m tuiModel) detailView() string {
 	line("fuentes", strings.Join(a.Sources, ", "))
 	line("proveedor", a.Provider)
 	if a.Risk > 0 {
-		line("riesgo", fmt.Sprintf("%d (alta 10, media 4, baja 1)", a.Risk))
+		line("riesgo", fmt.Sprintf(i18n.T("%d (alta 10, media 4, baja 1)"), a.Risk))
 	}
 	for _, is := range a.Issues {
 		fmt.Fprintf(&b, " %s %s\n", codeStyle(severityCode(is.Severity)).Render(fmt.Sprintf("%-6s", is.Severity)), text.Render(truncate(is.Title, m.width()-12)))
@@ -924,7 +1020,7 @@ func (m tuiModel) detailView() string {
 			port = fmt.Sprintf(":%d", w.Port)
 		}
 		if w.Error != "" {
-			fmt.Fprintf(&b, " %s\n", faint.Render(fmt.Sprintf("%-12s sin respuesta", w.Scheme+port)))
+			fmt.Fprintf(&b, " %s\n", faint.Render(fmt.Sprintf(i18n.T("%-12s sin respuesta"), w.Scheme+port)))
 			continue
 		}
 		fmt.Fprintf(&b, " %s %s %s\n", text.Render(fmt.Sprintf("%-12s", w.Scheme+port)), codeStyle(w.StatusCode).Render(fmt.Sprintf("%d", w.StatusCode)), faint.Render(truncate(strings.TrimSpace(w.Title+" · "+w.Server), 60)))
@@ -932,7 +1028,7 @@ func (m tuiModel) detailView() string {
 			fmt.Fprintf(&b, " %s\n", faint.Render("             → "+truncate(w.Location, 70)))
 		}
 		if w.CertIssuer != "" {
-			fmt.Fprintf(&b, " %s\n", faint.Render(fmt.Sprintf("             cert %s hasta %s %s", w.CertIssuer, w.CertNotAfter.Format("2006-01-02"), w.TLSVersion)))
+			fmt.Fprintf(&b, " %s\n", faint.Render(fmt.Sprintf(i18n.T("             cert %s hasta %s %s"), w.CertIssuer, w.CertNotAfter.Format("2006-01-02"), w.TLSVersion)))
 		}
 		if w.CertError != "" {
 			fmt.Fprintf(&b, " %s\n", faint.Render("             certificado no verificado: "+truncate(w.CertError, 65)))
@@ -971,12 +1067,20 @@ func webTitle(a recon.Asset) string {
 
 func truncate(s string, n int) string {
 	if r := []rune(s); len(r) > n {
+		if n < 1 {
+			return ""
+		}
 		return string(r[:n-1]) + "…"
 	}
 	return s
 }
 
 func runTUI(c Config, analyst string) error {
+	if servers, err := recon.ParseDNSServers(c.DNS); err != nil {
+		return err
+	} else {
+		recon.SetDNSServers(servers) // reverse lookups of typed IPs honor the configured resolvers too
+	}
 	m := newTUI(c, analyst)
 	m.motion = motionAllowed()
 	if m.motion {

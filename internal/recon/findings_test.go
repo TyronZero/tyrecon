@@ -183,3 +183,61 @@ func TestUnverifiedWebContentCannotCreateHighOrMediumContentFindings(t *testing.
 		t.Fatalf("missing certificate or diagnostic context: %+v provider=%q", r.Assets[0].Issues, r.Assets[0].Provider)
 	}
 }
+
+// A banner signature must not hide the default-page finding of the same host.
+func TestPanelBannerAndDefaultPageBothReported(t *testing.T) {
+	r := Result{Assets: []Asset{{Name: "a.example.com", Status: "confirmado", Web: []WebCheck{{Scheme: "https", Port: 443, StatusCode: 200, Server: "kong/3.4", Title: "Welcome to nginx!"}}}}}
+	analyze(&r, time.Now())
+	var got []string
+	for _, is := range r.Assets[0].Issues {
+		if strings.Contains(is.Title, "banner") || strings.Contains(is.Title, "por defecto") {
+			got = append(got, is.Severity+"|"+is.Title)
+		}
+	}
+	if len(got) != 2 {
+		t.Fatalf("quería Kong baja y página por defecto baja, salió %q", got)
+	}
+}
+
+func TestPanelSignatures(t *testing.T) {
+	cases := []struct {
+		w        WebCheck
+		sev, sub string // empty sev: no panel issue
+	}{
+		{WebCheck{Scheme: "https", Title: "Dashboard [Jenkins]"}, "media", "Panel o herramienta expuesta: Jenkins"},
+		{WebCheck{Scheme: "https", Title: "Grafana"}, "media", "Grafana"},
+		{WebCheck{Scheme: "https", Title: "n8n.io - Workflow Automation"}, "media", "Panel o herramienta expuesta: n8n"},
+		{WebCheck{Scheme: "https", Title: "MinIO Console"}, "media", "Panel o herramienta expuesta: MinIO Console"},
+		{WebCheck{Scheme: "https", Server: "kong/3.4.2"}, "baja", "Servicio identificado por banner: Kong"},
+		{WebCheck{Scheme: "https", Server: "MinIO"}, "baja", "Servicio identificado por banner: MinIO"},
+		{WebCheck{Scheme: "https", Title: "Welcome to nginx!"}, "baja", "Página por defecto del servidor"},
+		{WebCheck{Scheme: "https", Title: "Kong Bakery"}, "", ""},
+		{WebCheck{Scheme: "https", Title: "minio blog"}, "", ""},
+		{WebCheck{Scheme: "https", Server: "nginx kong"}, "", ""},
+		{WebCheck{Scheme: "https", Title: "n8nx"}, "", ""},
+	}
+	for _, c := range cases {
+		c.w.Port, c.w.StatusCode = 443, 200
+		r := Result{Assets: []Asset{{Name: "a.example.com", Status: "confirmado", Web: []WebCheck{c.w}}}}
+		analyze(&r, time.Now())
+		var got []string
+		for _, is := range r.Assets[0].Issues {
+			if strings.Contains(is.Title, "Panel o herramienta") || strings.Contains(is.Title, "banner") || strings.Contains(is.Title, "por defecto") {
+				got = append(got, is.Severity+"|"+is.Title)
+			}
+		}
+		var want []string
+		if c.sev != "" {
+			want = append(want, c.sev+"|"+c.sub)
+		}
+		if len(got) != len(want) {
+			t.Errorf("%+v -> %q, quería %q", c.w, got, want)
+			continue
+		}
+		for i := range want {
+			if !strings.HasPrefix(got[i], c.sev+"|") || !strings.Contains(got[i], c.sub) {
+				t.Errorf("%+v -> %q, quería %q", c.w, got, want)
+			}
+		}
+	}
+}

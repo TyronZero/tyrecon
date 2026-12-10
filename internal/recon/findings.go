@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -21,7 +22,6 @@ type Issue struct {
 var sevRank = map[string]int{"alta": 0, "media": 1, "baja": 2, "info": 3}
 
 var (
-	panelRE   = regexp.MustCompile(`(?i)phpmyadmin|grafana|jenkins|kibana|webmin|cpanel|plesk|rabbitmq|portainer|adminer|sonarqube|gitlab|nexus repository|argo cd|kubernetes dashboard|prometheus|zabbix|nagios|swagger ui|airflow`)
 	defaultRE = regexp.MustCompile(`(?i)welcome to nginx|apache2? (ubuntu |debian )?default page|iis windows server|default web site|test page for|it works!|index of /|congratulations|domain default page`)
 	// eolRE matches banners of software versions that no longer get security fixes upstream.
 	// Banners can be hidden or spoofed, and distributions backport fixes: treat as a lead.
@@ -29,6 +29,36 @@ var (
 	riskPorts = map[int]string{21: "FTP", 23: "Telnet", 135: "RPC", 139: "NetBIOS", 445: "SMB", 1433: "MSSQL", 1521: "Oracle", 2375: "Docker API sin TLS",
 		3306: "MySQL", 3389: "RDP", 5432: "PostgreSQL", 5900: "VNC", 6379: "Redis", 9200: "Elasticsearch", 11211: "Memcached", 27017: "MongoDB"}
 )
+
+// panelSignature recognizes a tool by its title, Server header or technology hints.
+// An empty name reports the matched text. Severity "media" is a panel; "baja" a service named by banner.
+type panelSignature struct {
+	name, field string // field: title, server or tech
+	re          *regexp.Regexp
+	severity    string
+}
+
+var panelSignatures = []panelSignature{
+	{"", "title", regexp.MustCompile(`(?i)phpmyadmin|grafana|jenkins|kibana|webmin|cpanel|plesk|rabbitmq|portainer|adminer|sonarqube|gitlab|nexus repository|argo cd|kubernetes dashboard|prometheus|zabbix|nagios|swagger ui|airflow`), "media"},
+	{"", "title", regexp.MustCompile(`(?i)\bn8n\b`), "media"},
+	{"", "title", regexp.MustCompile(`(?i)minio (console|browser)`), "media"},
+	{"Kong", "server", regexp.MustCompile(`(?i)^kong/\d`), "baja"},
+	{"MinIO", "server", regexp.MustCompile(`(?i)^minio$`), "baja"},
+}
+
+// matchPanel returns the first signature that matches the page and the name to report.
+func matchPanel(w WebCheck) (panelSignature, string, bool) {
+	for _, s := range panelSignatures {
+		v := map[string]string{"title": w.Title, "server": w.Server, "tech": strings.Join(w.Tech, " ")}[s.field]
+		if m := s.re.FindString(v); m != "" {
+			if s.name != "" {
+				m = s.name
+			}
+			return s, m, true
+		}
+	}
+	return panelSignature{}, "", false
+}
 
 func addIssue(list *[]Issue, sev, title, detail string) {
 	*list = append(*list, Issue{sev, title, detail})
@@ -97,9 +127,15 @@ func analyze(r *Result, now time.Time) {
 			if m := eolRE.FindString(strings.Join(append([]string{w.Server}, w.Tech...), " ")); m != "" {
 				addIssue(&a.Issues, severity("media"), "Software de versión antigua: "+m, diagnostic("según el banner de "+a.Name+"; verifique la versión real y sus parches"))
 			}
-			if m := panelRE.FindString(w.Title); m != "" {
-				addIssue(&a.Issues, severity("media"), "Panel o herramienta expuesta: "+m, diagnostic(fmt.Sprintf("%s:%d responde HTTP %d", a.Name, port(w), w.StatusCode)))
-			} else if defaultRE.MatchString(w.Title) {
+			s, m, ok := matchPanel(w)
+			if ok {
+				title := "Panel o herramienta expuesta: "
+				if s.severity == "baja" {
+					title = "Servicio identificado por banner: "
+				}
+				addIssue(&a.Issues, severity(s.severity), title+m, diagnostic(fmt.Sprintf("%s:%d responde HTTP %d", a.Name, port(w), w.StatusCode)))
+			}
+			if defaultRE.MatchString(w.Title) && !(ok && s.field == "title") {
 				addIssue(&a.Issues, severity("baja"), "Página por defecto del servidor", diagnostic(w.Title))
 			}
 		}
@@ -117,10 +153,36 @@ func analyze(r *Result, now time.Time) {
 		}
 	}
 	for _, ip := range r.IPInfo {
+		confirmed, unconfirmed := 0, 0
 		for _, p := range ip.OpenPorts {
-			if name, risky := riskPorts[p]; risky {
-				addIssue(&r.Issues, "alta", fmt.Sprintf("%s expuesto (%s:%d)", name, ip.IP, p), "puerto abierto a Internet en una IP que no es de CDN o nube")
+			name, risky := riskPorts[p]
+			if !risky {
+				continue
 			}
+			where := fmt.Sprintf("%s expuesto (%s:%d)", name, ip.IP, p)
+			switch ev, ok := ip.Verified[p]; {
+			case ok:
+				confirmed++
+				addIssue(&r.Issues, "alta", where, "confirmado por banner: "+ev)
+			case slices.Contains(ip.BannerUnchecked, p):
+				addIssue(&r.Issues, "baja", fmt.Sprintf("%s abierto sin comprobar el servicio (%s:%d)", name, ip.IP, p), "se perdió la conexión al verificar el banner; repita el escaneo para confirmarlo")
+			case ip.CatchAll || ip.CatchAllUnknown:
+				why := "la IP acepta conexiones en cualquier puerto y el servicio no respondió como " + name
+				if !ip.CatchAll {
+					why = "se perdió la conexión al comprobar si la IP acepta todo y el servicio no respondió como " + name + "; repita el escaneo"
+				}
+				unconfirmed++
+				addIssue(&r.Issues, "baja", fmt.Sprintf("%s abierto sin confirmar (%s:%d)", name, ip.IP, p), why)
+			default:
+				addIssue(&r.Issues, "alta", where, "puerto abierto a Internet en una IP que no es de CDN o nube")
+			}
+		}
+		if !ip.CatchAll && len(ip.OpenPorts) >= tarpitMin {
+			addIssue(&r.Issues, "media", fmt.Sprintf("IP %s tiene %d puertos abiertos de %d escaneados; posible firewall/proxy transparente o host muy expuesto, verifique con banner", ip.IP, len(ip.OpenPorts), len(scanPorts)), "")
+		}
+		if ip.CatchAll {
+			addIssue(&r.Issues, "media", fmt.Sprintf("IP %s acepta conexiones en puertos que no deberían estar abiertos (firewall/proxy transparente)", ip.IP),
+				fmt.Sprintf("%d confirmados, %d sin confirmar", confirmed, unconfirmed))
 		}
 	}
 	for _, a := range r.Assets {

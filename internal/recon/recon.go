@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -74,6 +75,8 @@ type WebCheck struct {
 	MissingHeaders []string `json:"missing_headers,omitempty"`
 	// Tech lists hints from Server, X-Powered-By and the generator meta tag.
 	Tech []string `json:"tech,omitempty"`
+
+	netErr error // the transport error, kept to tell a lost connection from a closed port
 }
 type Coverage struct {
 	Source string `json:"source"`
@@ -89,6 +92,7 @@ type Result struct {
 	BuildCommit     string         `json:"build_commit"`
 	Domain          string         `json:"domain"`
 	Profile         string         `json:"profile"`
+	NoPorts         bool           `json:"no_ports,omitempty"` // the scan opened no TCP connections to resolved addresses
 	Status          string         `json:"status"`
 	StartedAt       time.Time      `json:"started_at"`
 	FinishedAt      time.Time      `json:"finished_at"`
@@ -98,6 +102,9 @@ type Result struct {
 	IPInfo          []IPInfo       `json:"ip_info,omitempty"`
 	Issues          []Issue        `json:"issues,omitempty"`
 	EffectiveConfig map[string]any `json:"effective_config,omitempty"`
+
+	// DNS retry tally across validation batches, for the "DNS inestable" notice.
+	dnsRetried, dnsQueries int
 }
 type Finding struct {
 	Name      string
@@ -211,11 +218,14 @@ func (i *Inventory) Assets() []Asset {
 	sort.Slice(out, func(x, y int) bool { return out[x].Name < out[y].Name })
 	return out
 }
-func Run(ctx context.Context, root, profile string, providers []Provider) Result {
-	start := time.Now().UTC()
+func newID() string {
 	idbytes := make([]byte, 8)
 	_, _ = rand.Read(idbytes)
-	r := Result{SchemaVersion: "1.0", ID: hex.EncodeToString(idbytes), EngineVersion: Version, Creator: Creator, BuildCommit: buildRevision(), Domain: root, Profile: profile, Status: "completo", StartedAt: start}
+	return hex.EncodeToString(idbytes)
+}
+func Run(ctx context.Context, root, profile string, providers []Provider) Result {
+	start := time.Now().UTC()
+	r := Result{SchemaVersion: "1.0", ID: newID(), EngineVersion: Version, Creator: Creator, BuildCommit: buildRevision(), Domain: root, Profile: profile, Status: "completo", StartedAt: start}
 	inv := NewInventory(root)
 	type outcome struct {
 		found []Finding
@@ -238,6 +248,7 @@ func Run(ctx context.Context, root, profile string, providers []Provider) Result
 		}(i, p)
 	}
 	wg.Wait()
+	noRecords := false
 	for i, p := range providers {
 		f, e := outcomes[i].found, outcomes[i].err
 		c := Coverage{Source: p.Name(), Status: "completada"}
@@ -252,9 +263,14 @@ func Run(ctx context.Context, root, profile string, providers []Provider) Result
 				c.Status = "parcial"
 			}
 			c.Error = e.Error()
-			r.Limitations = append(r.Limitations, fmt.Sprintf("Fuente %s: %v", p.Name(), e))
-			if r.Status == "completo" {
-				r.Status = "completo con avisos" // a source failed; the others still ran
+			var dnsErr *dnsUnreliableErr
+			if errors.Is(e, errNoDNSRecords) {
+				noRecords = true
+			} else if errors.As(e, &dnsErr) {
+				markDNSUnreliable(&r, dnsErr.msg) // a dead resolver makes the whole scan unreliable
+			} else {
+				r.Limitations = append(r.Limitations, fmt.Sprintf("Fuente %s: %v", p.Name(), e))
+				r.Status = worseStatus(r.Status, "completo con avisos") // a source failed; the others still ran
 			}
 		}
 		r.Coverage = append(r.Coverage, c)
@@ -273,6 +289,14 @@ func Run(ctx context.Context, root, profile string, providers []Provider) Result
 		r.Limitations = append(r.Limitations, "Ejecución interrumpida")
 	}
 	r.Assets = inv.Assets()
+	dnsDown := slices.ContainsFunc(r.Limitations, func(l string) bool { return strings.HasPrefix(l, dnsDownPrefix) })
+	switch {
+	case noRecords && len(r.Assets) == 0 && !dnsDown:
+		r.Limitations = append([]string{fmt.Sprintf("El dominio %s no tiene registros DNS ni activos conocidos: compruebe que está bien escrito.", root)}, r.Limitations...)
+		r.Status = worseStatus(r.Status, "parcial")
+	case noRecords && len(r.Assets) > 0 && !dnsDown: // informative only: the sources are not wrong, they are old
+		r.Limitations = append([]string{fmt.Sprintf("El dominio %s ya no tiene registros DNS; los %d activos proceden de fuentes históricas y pueden no existir hoy.", root, len(r.Assets))}, r.Limitations...)
+	}
 	r.FinishedAt = time.Now().UTC()
 	return r
 }

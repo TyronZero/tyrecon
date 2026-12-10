@@ -20,13 +20,13 @@ case ":$PATH:" in
       *) rc='~/.bashrc' ;;
     esac
     echo
-    echo "Falta un paso: tu terminal aun no encuentra '$dest'."
-    echo "Un paso mas / One more step. Copia y ejecuta esta linea, y abre una terminal nueva:"
+    echo "Falta un paso: tu terminal aún no encuentra '$dest'."
+    echo "Un paso más / One more step. Copia y ejecuta esta línea, y abre una terminal nueva:"
     if [[ "$rc" == '~/.config/fish/config.fish' ]]; then
       echo "  fish_add_path $dest"
     else
       echo "  echo 'export PATH=\"$dest:\$PATH\"' >> $rc"
     fi
-    echo "Despues escribe / Then type:  tyrecon"
+    echo "Después escribe / Then type:  tyrecon"
     ;;
 esac

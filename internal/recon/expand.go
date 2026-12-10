@@ -2,6 +2,7 @@ package recon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -88,14 +89,34 @@ func addAndValidateRef(ctx context.Context, r *Result, p Plan, res Resolver, l L
 			Evidence: []Evidence{{Source: source, Reference: ref, ObservedAt: now}}, FirstSeen: now, LastSeen: now})
 	}
 	send(Event{Stage: "san", Kind: "start", Total: len(fresh), Msg: fmt.Sprintf("%d nombres nuevos (%s)", len(fresh), source)})
-	sub := Result{Domain: r.Domain, Status: "completo", Assets: fresh}
-	validateDNS(ctx, &sub, res, l.DNSWorkers, l.DNSQPS, nil)
-	validateWeb(ctx, &sub, p.HTTP, l.WebWorkers, l.WebQPS, endpointsFor(p), nil)
-	r.Assets = append(r.Assets, sub.Assets...)
-	sort.Slice(r.Assets, func(i, j int) bool { return r.Assets[i].Name < r.Assets[j].Name })
-	r.Limitations = append(r.Limitations, sub.Limitations...)
+	validateFresh(ctx, r, p, res, l, fresh, true, true)
 	r.Coverage = append(r.Coverage, Coverage{Source: source, Status: "completada", Count: len(fresh)})
 	send(Event{Stage: "san", Kind: "done", Done: len(fresh), Total: len(fresh)})
+}
+
+// validateFresh validates only the fresh assets (DNS and/or web, as asked) and merges them into r with the
+// warnings and status they carry.
+func validateFresh(ctx context.Context, r *Result, p Plan, res Resolver, l Limits, fresh []Asset, doDNS, doWeb bool) {
+	sub := Result{Domain: r.Domain, Status: "completo", Assets: fresh}
+	if doDNS {
+		validateDNS(ctx, &sub, res, l.DNSWorkers, l.DNSQPS, nil)
+	}
+	if doWeb {
+		validateWeb(ctx, &sub, p.HTTP, l.WebWorkers, l.WebQPS, endpointsFor(p), nil)
+	}
+	r.Assets = append(r.Assets, sub.Assets...)
+	sort.Slice(r.Assets, func(i, j int) bool { return r.Assets[i].Name < r.Assets[j].Name })
+	r.dnsRetried += sub.dnsRetried
+	r.dnsQueries += sub.dnsQueries
+	for _, lim := range sub.Limitations {
+		if strings.HasPrefix(lim, dnsDownPrefix) {
+			markDNSUnreliable(r, lim)
+		} else if !strings.HasPrefix(lim, dnsUnstablePrefix) { // re-derived below from the totals
+			r.Limitations = append(r.Limitations, lim)
+		}
+	}
+	r.Status = worseStatus(r.Status, sub.Status)
+	markDNSUnstable(r)
 }
 
 // recurse tries recursionLabels under confirmed single-label subdomains, with a wildcard
@@ -123,7 +144,11 @@ func recurse(ctx context.Context, r *Result, res Resolver, l Limits, send func(E
 		if ctx.Err() != nil {
 			break
 		}
-		found, _ := DNSGuess{Labels: recursionLabels, Resolver: res, QPS: l.DNSQPS}.Find(ctx, sub)
+		found, err := DNSGuess{Labels: recursionLabels, Resolver: res, QPS: l.DNSQPS}.Find(ctx, sub)
+		var dnsErr *dnsUnreliableErr
+		if errors.As(err, &dnsErr) {
+			markDNSUnreliable(r, dnsErr.msg)
+		}
 		for _, f := range found {
 			if n, err := NormalizeAsset(f.Name, r.Domain); err == nil && !known[n] {
 				known[n] = true

@@ -22,7 +22,7 @@ func parsePrefixes(raw string) []netip.Prefix {
 }
 
 // providerHints maps a CNAME or reverse-DNS suffix to the hosting provider it reveals.
-// shortcut: only names that identify a CDN or platform; extend as new ones matter.
+// Known limit: only names that identify a CDN or platform; extend as new ones matter.
 var providerHints = []struct{ suffix, name string }{
 	{"cloudfront.net", "AWS CloudFront"}, {"amazonaws.com", "AWS"}, {"elb.amazonaws.com", "AWS ELB"},
 	{"azureedge.net", "Azure CDN"}, {"azurewebsites.net", "Azure App Service"}, {"trafficmanager.net", "Azure Traffic Manager"},

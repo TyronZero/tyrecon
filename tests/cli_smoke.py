@@ -18,7 +18,7 @@ class CLISmokeTest(unittest.TestCase):
             config = work / 'config.yml'
             config.write_text(f'reports_dir: {json.dumps(str(work / "reports"))}\n'
                               f'database: {json.dumps(str(work / "history.db"))}\n')
-            scan = subprocess.run([str(binary), '--config', str(config), 'scan', 'example.com',
+            scan = subprocess.run([str(binary), '--lang', 'es', '--config', str(config), 'scan', 'example.com',
                                    '--profile', 'inventory', '--inventory', str(ROOT / 'fixtures/inventory-example.txt')],
                                   cwd=work, check=True, capture_output=True, text=True, encoding='utf-8')
             self.assertIn('Activos únicos: 3', scan.stdout)
@@ -32,6 +32,8 @@ class CLISmokeTest(unittest.TestCase):
             history = subprocess.run([str(binary), '--config', str(config), 'history', 'example.com'],
                                      cwd=work, check=True, capture_output=True, text=True, encoding='utf-8')
             self.assertIn(result['id'], history.stdout)
+            english = subprocess.run([str(binary), '--lang', 'en', 'scan', '--help'], cwd=work, check=True, capture_output=True, text=True, encoding='utf-8')
+            self.assertIn('Runs reconnaissance and generates reports', english.stdout)
 
 
 if __name__ == '__main__':

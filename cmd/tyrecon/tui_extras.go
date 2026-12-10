@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/TyronZero/tyrecon/internal/i18n"
 	"strings"
 	"time"
 
@@ -82,6 +83,10 @@ func (m tuiModel) tabBar() string {
 	counts := []int{len(m.rows()), len(report.FindingRows(m.result)), len(m.result.IPInfo)}
 	var parts []string
 	for i, n := range tabNames {
+		n = i18n.T(n)
+		if m.width() < 56 {
+			n = strings.Fields(n)[0] // "IP y puertos" -> "IP"
+		}
 		label := fmt.Sprintf("%s %d", n, counts[i])
 		if i == m.tab {
 			parts = append(parts, lipgloss.NewStyle().Foreground(cAccent).Bold(true).Render("▌"+label))
@@ -89,7 +94,7 @@ func (m tuiModel) tabBar() string {
 			parts = append(parts, faint.Render(" "+label))
 		}
 	}
-	return " " + strings.Join(parts, "   ")
+	return " " + strings.Join(parts, map[bool]string{true: "  ", false: "   "}[m.width() < 56])
 }
 
 // listLen is how many rows the active tab has, for cursor bounds.
@@ -109,23 +114,62 @@ func (m tuiModel) tabBody(size int) (string, int) {
 	var rows []string
 	switch m.tab {
 	case 1:
-		head = fmt.Sprintf("  %-9s %-28s %s", "Severidad", "Dónde", "Hallazgo")
+		W := m.width()
+		whereW := min(max((W-14)/3, 0), 28) // the "where" column shrinks, then goes
+		if W < 34 {
+			whereW = 0
+		}
+		head = fmt.Sprintf("  %-9s ", "Severidad")
+		if whereW > 0 {
+			head += fmt.Sprintf("%-*s ", whereW, i18n.T("Dónde"))
+		}
+		head += "Hallazgo"
 		for _, f := range report.FindingRows(m.result) {
 			chip := codeStyle(severityCode(f.Severity)).Render(fmt.Sprintf("%-9s", strings.ToUpper(f.Severity)))
-			rows = append(rows, chip+" "+text.Render(fmt.Sprintf("%-28.28s", f.Where))+" "+text.Render(truncate(f.Title, max(m.width()-44, 20)))+faint.Render(" · "+truncate(f.Detail, max(m.width()-70, 10))))
+			row := chip + " "
+			if whereW > 0 {
+				row += text.Render(fmt.Sprintf("%-*.*s", whereW, whereW, f.Where)) + " "
+			}
+			rem := W - 4 - 10 // cursor, margins and the severity chip
+			if whereW > 0 {
+				rem -= whereW + 1
+			}
+			rem = max(rem, 8)
+			if rem < 40 { // no room for the detail: the title takes the line
+				row += text.Render(truncate(f.Title, rem))
+			} else {
+				titleW := min(len([]rune(f.Title)), rem*45/100)
+				row += text.Render(truncate(f.Title, titleW)) + faint.Render(" · "+truncate(f.Detail, rem-titleW-3))
+			}
+			rows = append(rows, row)
 		}
 	default:
-		head = fmt.Sprintf("  %-16s %-12s %-30s %s", "IP", "Tipo", "DNS inverso", "Puertos abiertos")
+		W := m.width()
+		showPTR, showKind := W >= 72, W >= 50
+		head = fmt.Sprintf("  %-16s ", "IP")
+		if showKind {
+			head += fmt.Sprintf("%-12s ", "Tipo")
+		}
+		if showPTR {
+			head += fmt.Sprintf("%-30s ", "DNS inverso")
+		}
+		head += "Puertos abiertos"
 		for _, i := range m.result.IPInfo {
 			kind, kc := "propia", cOK
 			if i.Shared {
 				kind, kc = "compartida", cFaint
 			}
-			ports := make([]string, len(i.OpenPorts))
-			for k, p := range i.OpenPorts {
-				ports[k] = fmt.Sprint(p)
+			row := muted.Render(fmt.Sprintf("%-16s", i.IP)) + " "
+			left := 3 + 17
+			if showKind {
+				row += lipgloss.NewStyle().Foreground(kc).Render(fmt.Sprintf("%-12s", kind)) + " "
+				left += 13
 			}
-			rows = append(rows, muted.Render(fmt.Sprintf("%-16s", i.IP))+" "+lipgloss.NewStyle().Foreground(kc).Render(fmt.Sprintf("%-12s", kind))+" "+faint.Render(fmt.Sprintf("%-30.30s", i.PTR))+" "+text.Render(strings.Join(ports, " ")))
+			if showPTR {
+				row += faint.Render(fmt.Sprintf("%-30.30s", i.PTR)) + " "
+				left += 31
+			}
+			rows = append(rows, row+text.Render(truncate(i.PortsLabel(), max(W-left, 8))))
 		}
 	}
 	var b strings.Builder
@@ -140,7 +184,7 @@ func (m tuiModel) tabBody(size int) (string, int) {
 		b.WriteString(cur + line + "\n")
 	}
 	if len(rows) == 0 {
-		b.WriteString(faint.Render("  nada que mostrar en esta vista") + "\n")
+		b.WriteString(faint.Render(i18n.T("  nada que mostrar en esta vista")) + "\n")
 	}
 	for i := max(end-start, 1); i < size; i++ {
 		b.WriteString("\n")

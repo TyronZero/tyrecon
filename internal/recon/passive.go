@@ -9,8 +9,11 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/net/dns/dnsmessage"
 )
 
 // fetchBody GETs one URL from a fixed https host, never following redirects
@@ -21,8 +24,45 @@ func fetchBody(ctx context.Context, client *http.Client, host, rawURL string, ma
 
 // fetchBodyH is fetchBody with request headers (API keys). Keys never appear in errors.
 func fetchBodyH(ctx context.Context, client *http.Client, host, rawURL string, max int64, headers map[string]string) ([]byte, error) {
+	return withSourceRetry(ctx, func() ([]byte, error) { return fetchBodyOnce(ctx, client, host, rawURL, max, headers) })
+}
+
+// httpStatusError is a non-200 answer of a source; its code decides whether it is worth asking again.
+type httpStatusError struct {
+	msg  string
+	code int
+}
+
+func (e *httpStatusError) Error() string { return e.msg }
+
+// sourceRetryDelay is the first wait before asking a source again; it doubles on each retry.
+var sourceRetryDelay = 2 * time.Second
+
+// withSourceRetry asks a source up to three times when it answers with an overload or rate-limit status
+// (429, 498, 502, 503, 504): one slow public source must not drop its whole coverage from the report.
+func withSourceRetry(ctx context.Context, fn func() ([]byte, error)) ([]byte, error) {
+	for i := 0; ; i++ {
+		body, err := fn()
+		var he *httpStatusError
+		if err == nil || i >= 2 || ctx.Err() != nil || !errors.As(err, &he) || !slices.Contains([]int{429, 498, 502, 503, 504}, he.code) {
+			return body, err
+		}
+		select {
+		case <-ctx.Done():
+			return body, err
+		case <-time.After(sourceRetryDelay << i):
+		}
+	}
+}
+
+func fetchBodyOnce(ctx context.Context, client *http.Client, host, rawURL string, max int64, headers map[string]string) ([]byte, error) {
 	if client == nil {
 		client = &http.Client{}
+		if dnsServersOverride() != nil { // source hosts are resolved by the user's resolvers too
+			tr := http.DefaultTransport.(*http.Transport).Clone()
+			tr.DialContext = (&net.Dialer{Timeout: 30 * time.Second, Resolver: stdResolver()}).DialContext
+			client.Transport = tr
+		}
 	}
 	c := *client
 	if c.Timeout == 0 {
@@ -38,6 +78,7 @@ func fetchBodyH(ctx context.Context, client *http.Client, host, rawURL string, m
 	if err != nil {
 		return nil, err
 	}
+	req.Header.Set("User-Agent", "tyrecon/"+Version) // public sources throttle anonymous default clients first
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -47,7 +88,7 @@ func fetchBodyH(ctx context.Context, client *http.Client, host, rawURL string, m
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s HTTP %d", host, resp.StatusCode)
+		return nil, &httpStatusError{fmt.Sprintf("%s HTTP %d", host, resp.StatusCode), resp.StatusCode}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, max+1))
 	if err != nil {
@@ -138,6 +179,28 @@ func (p HackerTarget) Find(ctx context.Context, domain string) ([]Finding, error
 	return out, nil
 }
 
+// RapidDNS is a no-key passive DNS source read from its HTML page: a backup for when crt.sh or HackerTarget
+// are down. Its names are only candidates, like every other source; DNS validation decides.
+type RapidDNS struct{ Client *http.Client }
+
+func (RapidDNS) Name() string { return "RapidDNS (DNS pasivo)" }
+
+func (p RapidDNS) Find(ctx context.Context, domain string) ([]Finding, error) {
+	root, err := NormalizeDomain(domain)
+	if err != nil || root != domain {
+		return nil, errors.New("dominio inválido para RapidDNS")
+	}
+	body, err := fetchBody(ctx, p.Client, "rapiddns.io", "https://rapiddns.io/subdomain/"+url.PathEscape(domain)+"?full=1", 8<<20)
+	if err != nil {
+		return nil, err
+	}
+	var out []Finding
+	for _, h := range harvestHosts(string(body), domain) {
+		out = append(out, Finding{Name: h, Reference: "rapiddns:subdomain"})
+	}
+	return out, nil
+}
+
 type recordResolver interface {
 	LookupMX(context.Context, string) ([]*net.MX, error)
 	LookupNS(context.Context, string) ([]*net.NS, error)
@@ -145,14 +208,18 @@ type recordResolver interface {
 }
 
 // DNSRecords reads the domain's own MX, NS and SPF records for in-scope names.
-type DNSRecords struct{ Resolver recordResolver }
+type DNSRecords struct {
+	Resolver recordResolver
+	// apexNX tells whether the apex answers NXDOMAIN; nil uses apexNXDOMAIN. Tests replace it.
+	apexNX func(context.Context, string) (bool, error)
+}
 
 func (DNSRecords) Name() string { return "Registros DNS (MX, NS, SPF)" }
 
 func (p DNSRecords) Find(ctx context.Context, domain string) ([]Finding, error) {
 	res := p.Resolver
 	if res == nil {
-		res = net.DefaultResolver
+		res = stdResolver()
 	}
 	var out []Finding
 	var errs []error
@@ -196,5 +263,82 @@ func (p DNSRecords) Find(ctx context.Context, domain string) ([]Finding, error) 
 	if len(out) == 0 && len(errs) > 0 {
 		return nil, errs[0]
 	}
+	// MX, NS and TXT came back empty (Go reports NXDOMAIN and NODATA alike): only an NXDOMAIN
+	// answer for the apex itself proves the name does not exist. A host with just an A record is fine.
+	if len(mx)+len(ns)+len(txt) == 0 {
+		apex := p.apexNX
+		if apex == nil {
+			apex = apexNXDOMAIN
+		}
+		if nx, err := apex(ctx, domain); err == nil && nx {
+			return nil, errNoDNSRecords
+		}
+	}
 	return out, nil
 }
+
+// apexNXDOMAIN decides, from response codes of direct apex A queries, whether the name does not exist.
+// The machine's own resolver (the one MX/NS/TXT used) goes first, because under a VPN or split-horizon
+// DNS a public resolver may say NXDOMAIN for a name that resolves internally.
+func apexNXDOMAIN(ctx context.Context, domain string) (bool, error) {
+	sys := systemServers()
+	var pub []string
+	for _, s := range publicBackups {
+		if dnsServersOverride() == nil && !slices.Contains(sys, s) {
+			pub = append(pub, s)
+		}
+	}
+	return apexRcode(ctx, sys[:min(len(sys), 2)], pub[:min(len(pub), 2)], domain)
+}
+
+type apexAnswer int
+
+const (
+	apexUnknown apexAnswer = iota // timeout, SERVFAIL, refused: no verdict
+	apexNX
+	apexExists // NOERROR, with or without records
+)
+
+// askApex returns the first verdict among servers (a dead one is skipped).
+func askApex(ctx context.Context, servers []string, domain string) apexAnswer {
+	for _, s := range servers {
+		m, err := rawQuery(ctx, s, domain, dnsmessage.TypeA)
+		switch {
+		case err != nil:
+		case m.RCode == dnsmessage.RCodeNameError:
+			return apexNX
+		case m.RCode == dnsmessage.RCodeSuccess:
+			return apexExists
+		}
+	}
+	return apexUnknown
+}
+
+// apexRcode says true (NXDOMAIN) only when no resolver says the name exists and the answers agree:
+// the system resolver gives NXDOMAIN or is silent, and the public ones give NXDOMAIN (both of them when
+// the system one is silent). Any NOERROR, or a conflict between resolvers, or silence, is no verdict.
+func apexRcode(ctx context.Context, system, public []string, domain string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	sysAns := askApex(ctx, system, domain)
+	if sysAns == apexExists {
+		return false, nil
+	}
+	nx := 0
+	for _, s := range public {
+		switch askApex(ctx, []string{s}, domain) {
+		case apexExists:
+			return false, nil // conflict between resolvers
+		case apexNX:
+			nx++
+		}
+	}
+	if sysAns == apexNX || nx >= 2 { // sysAns is apexUnknown otherwise
+		return true, nil
+	}
+	return false, errors.New("sin veredicto")
+}
+
+// errNoDNSRecords marks a root domain whose apex answers NXDOMAIN; Run turns it into a
+// "check the spelling" warning when no source found anything either.
+var errNoDNSRecords = errors.New("el dominio no tiene registros DNS")

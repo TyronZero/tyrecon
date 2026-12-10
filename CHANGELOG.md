@@ -2,37 +2,30 @@
 
 ## Unreleased
 
-- Security: HTTPS verifies certificates by default. If verification fails, a bounded diagnostic request keeps the fingerprint but marks certificate and content as unverified; content-derived findings are informational and discovered names retain their provenance. Release packages will use v0.1.1 after merge and tagged CI verification.
-- CI: CodeQL (security-extended) and dependency review, both pinned by commit and active once the repository is public; `govulncheck` and a single `ci-ok` gate on every pull request.
-- Report folders always carry the time: `<first-name>-<date>-<HHMM>-<domain>`. A report is now four files (`report.pdf`, `report.html`, `inventory.csv`, `results.json`); the Markdown copy, `subdomains.txt`, `scan.log`, per-name evidence files, manifest and checksums were dropped as duplicates.
-- Scan status `completo con avisos` when some public sources fail but others work; `parcial` is kept for all sources failing or names left unchecked.
-- DNS names that time out are retried in slower rounds before being marked unchecked, so a burst of lookups no longer leaves a scan "parcial". Names that only answer because of a wildcard are no longer listed as working assets and get no port findings; the totals show them apart.
-- Web fingerprint works on invalid certificates (records why), reads 512 KiB, extracts in-scope names from bodies, headers and same-host scripts, and lists missing security headers and technology hints. Every host and port is its own parallel task.
-- Discovery: recursion under confirmed names, repeated rounds over names found in certificates and pages, AXFR against the domain's own name servers, Wayback Machine, reverse DNS of found addresses and their /24 neighbors (DNS only).
-- Optional key based sources through environment variables: `TYRECON_VIRUSTOTAL_KEY`, `TYRECON_SECURITYTRAILS_KEY`, `TYRECON_CHAOS_KEY`, `TYRECON_SHODAN_KEY`.
-- Intelligence: CDN and platform detection (Cloudflare ranges, CNAME and PTR hints), dangling CNAME and takeover leads, certificate expiry, exposed panels and default pages, SPF and DMARC, TCP connect scan of common ports only on addresses that are not CDN or cloud.
-- Reports: prioritized findings (leads, not confirmed vulnerabilities), IP table, provider column, and changes since the previous scan of the domain.
-- `--rango CIDR` (or `own_ranges` in the configuration): blocks you declare as the target's own (IPv4, public, up to /20, 16384 addresses in total) are swept by reverse DNS, probed for live hosts, port scanned and fingerprinted by IP; certificate names found there feed the scan.
-- Risk ranking: old-software banners (a lead, banners can be spoofed), a risk score per asset and a "least secure assets" section in every report.
-- `--jsonl` prints one JSON object per asset on stdout (progress goes to stderr). The console gains `/` search over names, IPs, titles and providers.
-- DNS: when the system resolver fails or times out (never on NXDOMAIN), the name is retried against the machine's other resolvers and then public ones (1.1.1.1, 9.9.9.9, 8.8.8.8); only that name is sent to them.
-- The product is now called **tyrecon** (binary, module, `TYRECON_*` variables, `.tyrecon/`); `recon` and `tyzero-recon` are no longer installed. TyZero stays as the author.
-- Windows: the console is switched to UTF-8 with virtual terminal mode on start; the AMD64 archive passed native CI installation and runtime checks, while ARM64 remains cross-compiled only.
-- `tyrecon update PACKAGE --sha256 HASH`: manual, verified update with no server. Checks the hash you got through another channel, platform, version and that the new binary runs; keeps `tyrecon.old`; `--dry-run`, `--rollback` and `--force`.
-- Console target field redesigned as a viewfinder: corner marks that turn cyan when the target is valid and red when it is not, and a live line that shows the domain that will be scanned (or why the input cannot be used) while typing.
-- Console motion: glint across the wordmark, live radar while scanning (one dot per name, lit by the sweep), log lines that decode from noise, a glint on the active progress bar and a short cascade when results appear. Nothing animates on typing or navigation; `TYRECON_NO_MOTION=1` disables it.
-- Console: boot animation, shell-style prompt, rhythm bar and stage column while scanning, and result tabs (assets, findings, IPs and ports).
-- PDF reports use real tables (wrapped cells, repeated header, striped rows) for live assets, inventory, IPs, risk, findings, coverage, web services and parameters. `examples/` holds a demo built from invented data (`go run ./scripts/demo DIR`).
-- Report folders are `<first-name>-<date>-<domain>`; reports show the analyst once in a fact sheet, one credit line at the end, and a cleaner HTML layout. The console start screen shows the TYRECON wordmark.
-- Console: new stages, findings counters, issues in the detail view.
-- Scan without confirmation; `--authorized` is deprecated; `authorized_domains` stays as an optional allow-list. Author shown as "TyZero". `DISCLAIMER.md` added. Download package tidied (`info/`).
+### Added
+- English and Spanish across the console, the command line and the reports (HTML, PDF, Markdown, CSV). It follows `LANG`; choose it with `--lang`, `language:` in the configuration, `TYRECON_LANG` or `ctrl+l` in the console. Stored data keeps its Spanish identifiers, and a saved scan can be regenerated in either language.
+- The HTML report is responsive: tables become stacked cards on phones, nothing overflows the viewport and long names wrap.
+- `--dns` (or `dns:` in the configuration) replaces the system resolvers for the whole scan, which helps behind a VPN, NAT or virtual machine.
+- DNS pacing adapts to timeouts, and names the system resolver could not answer are retried against public resolvers.
+- Scans survive a lost connection: tyrecon checks connectivity before and during a scan, waits for it to return (`--espera-red`), saves a checkpoint after each clean phase and continues with `--reanudar`. Works on Linux, macOS and Windows.
+- Public sources are retried on overload and rate-limit answers (429, 498, 502, 503, 504). The last good answer of each source is kept per domain and used, marked as cached in the report, when the source is down. RapidDNS was added as a backup source.
+- Passive banner checks for SSH, SMTP, POP3 and IMAP, and banner verification for risky ports (FTP, Telnet, MySQL, PostgreSQL, Redis, Memcached, Docker API, Elasticsearch, VNC, RDP).
+- Catch-all (wildcard) hosts are detected and labelled instead of being listed as live names.
+- `--sin-puertos` scans without opening TCP connections to resolved addresses, and the report states it in the scan type.
+- A technical summary groups repeated timeouts and CDN error codes instead of listing them per asset.
 
-## Unreleased (local)
+### Changed
+- Reports (HTML, PDF, Markdown, CSV) are built from one shared model with no repeated sections: summary, exposed surface, findings, exceptions, changes, coverage and limitations, parameters and technical appendix. Assets that share the same addresses appear once.
+- The scan reports unreliable DNS and nonexistent domains explicitly instead of ending as a clean scan.
+- The wildcard control retries slow answers before giving up, so one slow lookup no longer leaves every name unchecked.
+- The console wraps long notices to the terminal width and hides table columns by priority on narrow terminals.
+- Before a standard scan the console asks whether you are authorized to scan the domain: `s` runs the full scan, `p` runs it without TCP connections to the resolved addresses, `esc` goes back. `tyrecon scan` asks the same on a terminal; it does not ask with `--sin-puertos`, when resuming, or when the domain is listed in `authorized_domains`. Without a terminal nothing is asked. `--authorized` stays deprecated.
 
-- No authorization confirmation: the console scans right away; `--authorized` is deprecated. `authorized_domains` stays as an optional allow-list. Use only on systems you own or have permission to test.
-- Sources run in parallel; higher DNS/web rates; shorter timeouts on alternate web ports.
-- Reports show totals and a table of working assets (HTTP responders); CSV gains http, title and alternate ports.
-- Author shown as "TyZero". Download package tidied: `info/` holds notices, SBOM and checksums.
+### Security
+- HTTPS verifies certificates by default. When verification fails, a bounded diagnostic request keeps the fingerprint but marks the certificate and content as unverified; findings derived from that content are informational and discovered names keep their provenance.
+- `update` verifies the package's build provenance with `gh attestation verify` before it reads or runs anything from it; a checksums file shipped beside the package only checks integrity.
+- The history database is refused if it is a symbolic link and is created with private permissions.
+- CSV output neutralizes cells that start with formula characters; Markdown output escapes text coming from scanned hosts.
 
 ## 0.1.0 - preview (2026-12-08)
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -52,7 +53,9 @@ func (p DNSGuess) Find(ctx context.Context, domain string) ([]Finding, error) {
 	} else if qps < 0 {
 		qps = 0
 	}
-	forEach(ctx, len(labels), 50, qps, func(ctx context.Context, i int) {
+	var failed, tried atomic.Int64
+	pc := newPacer()
+	forEachPaced(ctx, len(labels), 50, qps, pc, func(ctx context.Context, i int) {
 		name := labels[i] + "." + domain
 		if normalized, err := NormalizeAsset(name, domain); err != nil || normalized != name {
 			return
@@ -60,6 +63,13 @@ func (p DNSGuess) Find(ctx context.Context, domain string) ([]Finding, error) {
 		qctx, done := context.WithTimeout(ctx, 2*time.Second)
 		ips, err := resolver.LookupIP(qctx, name)
 		done()
+		pc.observe(ctx, err)
+		if ctx.Err() == nil {
+			tried.Add(1)
+			if err != nil && !isNotFound(err) {
+				failed.Add(1)
+			}
+		}
 		if err != nil || len(ips) == 0 || isWildcard(wildcard, ipStrings(ips)) {
 			return
 		}
@@ -70,6 +80,9 @@ func (p DNSGuess) Find(ctx context.Context, domain string) ([]Finding, error) {
 		if ok {
 			out = append(out, Finding{Name: labels[i] + "." + domain, Reference: "consulta DNS común"})
 		}
+	}
+	if msg, bad := dnsUnreliable(int(failed.Load()), int(tried.Load())); bad {
+		return out, &dnsUnreliableErr{msg}
 	}
 	return out, ctx.Err()
 }

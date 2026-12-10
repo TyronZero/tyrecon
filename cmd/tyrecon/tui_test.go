@@ -64,7 +64,11 @@ func TestTUIRunsFullScanDirectlyAndAsksAnalystOnlyWhenMissing(t *testing.T) {
 	m := fakeTUI("", &ran)
 	m = typeText(m, "https://example.com/a")
 	m, _ = press(m, tea.KeyEnter)
-	if m.state != stAnalyst { // no confirmation step, straight to the analyst name
+	if m.state != stConfirm { // the authorization question comes before anything is contacted
+		t.Fatalf("state=%v note=%q", m.state, m.note)
+	}
+	m = typeText(m, "s")
+	if m.state != stAnalyst {
 		t.Fatalf("state=%v note=%q", m.state, m.note)
 	}
 	m, _ = press(m, tea.KeyEnter) // empty analyst is refused
@@ -82,8 +86,60 @@ func TestTUIRunsFullScanDirectlyAndAsksAnalystOnlyWhenMissing(t *testing.T) {
 	}
 	m2 := fakeTUI("Preset", &ran)
 	m2 = typeText(m2, "example.com")
-	if m2, cmd = press(m2, tea.KeyEnter); m2.state != stRunning || cmd == nil {
+	m2, _ = press(m2, tea.KeyEnter)
+	m2 = typeText(m2, "s")
+	if m2.state != stRunning {
 		t.Fatalf("known analyst still asked: state=%v", m2.state)
+	}
+}
+
+func TestTUIAsksForAuthorizationBeforeScanning(t *testing.T) {
+	var ran scanOpts
+	m := fakeTUI("Ana", &ran)
+	m = typeText(m, "example.com")
+	m, _ = press(m, tea.KeyEnter)
+	if m.state != stConfirm || !strings.Contains(m.View(), "example.com") || !strings.Contains(m.View(), "autorización") {
+		t.Fatalf("no authorization question: state=%v\n%s", m.state, m.View())
+	}
+	if m, _ = press(m, tea.KeyEnter); m.state != stConfirm {
+		t.Fatal("enter must not count as an answer")
+	}
+	if m, _ = press(m, tea.KeyEsc); m.state != stInput {
+		t.Fatalf("esc must go back to the domain: state=%v", m.state)
+	}
+	if ran.Profile != "" {
+		t.Fatal("nothing may run before the user answers")
+	}
+	// "p": authorized, but without connections to ports
+	m = typeText(m, "example.com")
+	m, _ = press(m, tea.KeyEnter)
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	m = next.(tuiModel)
+	if m.state != stRunning || cmd == nil {
+		t.Fatalf("state=%v", m.state)
+	}
+	cmd().(tea.BatchMsg)[1]()
+	if !ran.NoPorts {
+		t.Fatal("answer p must scan without ports")
+	}
+	// "s": full scan
+	m = fakeTUI("Ana", &ran)
+	m = typeText(m, "example.com")
+	m, _ = press(m, tea.KeyEnter)
+	next, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	cmd().(tea.BatchMsg)[1]()
+	if ran.NoPorts || next.(tuiModel).state != stRunning {
+		t.Fatalf("answer s must run the full scan: %+v", ran)
+	}
+}
+
+func TestTUISkipsTheQuestionForDomainsListedInTheConfiguration(t *testing.T) {
+	var ran scanOpts
+	m := fakeTUI("Ana", &ran)
+	m.cfg.AuthorizedDomains = []string{"example.com"}
+	m = typeText(m, "example.com")
+	if m, _ = press(m, tea.KeyEnter); m.state != stRunning {
+		t.Fatalf("a configured authorized domain must not be asked again: state=%v", m.state)
 	}
 }
 
@@ -103,6 +159,7 @@ func TestTUIFirstCtrlCCancelsWithoutQuittingSecondQuits(t *testing.T) {
 	m := fakeTUI("A", &ran)
 	m = typeText(m, "example.com")
 	m, _ = press(m, tea.KeyEnter)
+	m = typeText(m, "s")
 	if m.state != stRunning {
 		t.Fatalf("state=%v", m.state)
 	}
@@ -255,6 +312,7 @@ func TestTUIAnalystStepAsksForNameNotDomain(t *testing.T) {
 	m := fakeTUI("", &ran)
 	m = typeText(m, "example.com")
 	m, _ = press(m, tea.KeyEnter)
+	m = typeText(m, "s")
 	if m.state != stAnalyst || m.input.Placeholder != "tu nombre o alias" || !strings.Contains(m.View(), "tu nombre") {
 		t.Fatalf("state=%v placeholder=%q", m.state, m.input.Placeholder)
 	}

@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/TyronZero/tyrecon/internal/i18n"
 	"io"
 	"os"
 	"os/exec"
@@ -124,7 +125,7 @@ func snapshotArchive(archive string) (string, func(), error) {
 func expectedHash(o updateOpts) (string, error) {
 	if o.SHA256 != "" {
 		if !hexRE.MatchString(o.SHA256) {
-			return "", errors.New("--sha256 debe tener 64 caracteres hexadecimales")
+			return "", errors.New(i18n.T("--sha256 debe tener 64 caracteres hexadecimales"))
 		}
 		return strings.ToLower(o.SHA256), nil
 	}
@@ -132,7 +133,7 @@ func expectedHash(o updateOpts) (string, error) {
 	if sums == "" {
 		return "", nil
 	}
-	f, err := os.Open(sums)
+	f, err := os.Open(o.Checksums)
 	if err != nil {
 		return "", err
 	}
@@ -145,7 +146,7 @@ func expectedHash(o updateOpts) (string, error) {
 			return strings.ToLower(fields[0]), nil
 		}
 	}
-	return "", fmt.Errorf("el archivo de checksums no tiene una línea para %s", name)
+	return "", fmt.Errorf(i18n.T("el archivo de checksums no tiene una línea para %s"), name)
 }
 
 // verifyAttestation pins both the repository and the release workflow identity.
@@ -154,7 +155,7 @@ func verifyAttestation(archive string) error {
 	name := filepath.Base(archive)
 	stem := strings.TrimSuffix(strings.TrimSuffix(name, ".tar.gz"), ".zip")
 	if !stemRE.MatchString(stem) {
-		return errors.New("nombre de paquete no reconocido para verificar su origen")
+		return errors.New(i18n.T("nombre de paquete no reconocido para verificar su origen"))
 	}
 	version := strings.Split(stem, "_")[1]
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -179,7 +180,7 @@ type packageFiles struct {
 func entryRole(name string) (role string, ok bool, err error) {
 	clean := path.Clean(strings.ReplaceAll(name, "\\", "/"))
 	if strings.HasPrefix(clean, "/") || clean == ".." || strings.HasPrefix(clean, "../") || strings.Contains(clean, "/../") {
-		return "", false, fmt.Errorf("entrada insegura en el paquete: %q", name)
+		return "", false, fmt.Errorf(i18n.T("entrada insegura en el paquete: %q"), name)
 	}
 	parts := strings.Split(clean, "/")
 	if !stemRE.MatchString(parts[0]) {
@@ -202,7 +203,7 @@ func readCapped(r io.Reader, limit int64) ([]byte, error) {
 		return nil, err
 	}
 	if int64(len(b)) > limit {
-		return nil, errors.New("una entrada del paquete es demasiado grande")
+		return nil, errors.New(i18n.T("una entrada del paquete es demasiado grande"))
 	}
 	return b, nil
 }
@@ -286,10 +287,10 @@ func readPackage(archive string) (*packageFiles, error) {
 			}
 		}
 	default:
-		return nil, errors.New("el paquete debe ser un .tar.gz o un .zip")
+		return nil, errors.New(i18n.T("el paquete debe ser un .tar.gz o un .zip"))
 	}
 	if p.binary == nil || p.checksums == nil || p.buildInfo == nil {
-		return nil, errors.New("el paquete no tiene el formato esperado de tyrecon (falta el binario o su información)")
+		return nil, errors.New(i18n.T("el paquete no tiene el formato esperado de tyrecon (falta el binario o su información)"))
 	}
 	return &p, nil
 }
@@ -312,7 +313,7 @@ func runUpdate(o updateOpts) (updateResult, error) {
 	}
 	cur, ok := parseSemver(o.Current)
 	if !ok {
-		return res, errors.New("versión actual no reconocida")
+		return res, errors.New(i18n.T("versión actual no reconocida"))
 	}
 	archive, cleanup, err := snapshotArchive(o.Archive)
 	if err != nil {
@@ -348,22 +349,22 @@ func runUpdate(o updateOpts) (updateResult, error) {
 		}
 	}
 	if !strings.EqualFold(line, hex.EncodeToString(sum[:])) {
-		return res, errors.New("el binario del paquete no coincide con el checksum que declara")
+		return res, errors.New(i18n.T("el binario del paquete no coincide con el checksum que declara"))
 	}
 	var bi struct{ Version, Goos, Goarch string }
 	if err := json.Unmarshal(pkg.buildInfo, &bi); err != nil {
-		return res, errors.New("la información de compilación del paquete no es válida")
+		return res, errors.New(i18n.T("la información de compilación del paquete no es válida"))
 	}
 	if bi.Goos != o.GOOS || bi.Goarch != o.GOARCH {
-		return res, fmt.Errorf("el paquete es para %s/%s y este equipo es %s/%s", bi.Goos, bi.Goarch, o.GOOS, o.GOARCH)
+		return res, fmt.Errorf(i18n.T("el paquete es para %s/%s y este equipo es %s/%s"), bi.Goos, bi.Goarch, o.GOOS, o.GOARCH)
 	}
 	next, ok := parseSemver(bi.Version)
 	if !ok {
-		return res, errors.New("versión del paquete no reconocida")
+		return res, errors.New(i18n.T("versión del paquete no reconocida"))
 	}
 	res.From, res.To = o.Current, bi.Version
 	if !isNewer(next, cur) && !o.Force {
-		return res, fmt.Errorf("el paquete (%s) no es más nuevo que la versión instalada (%s); use --force para reinstalar o volver atrás", bi.Version, o.Current)
+		return res, fmt.Errorf(i18n.T("el paquete (%s) no es más nuevo que la versión instalada (%s); use --force para reinstalar o volver atrás"), bi.Version, o.Current)
 	}
 	dir := filepath.Dir(o.Target)
 	tmp, err := os.CreateTemp(dir, ".tyrecon-update-*")
@@ -383,7 +384,7 @@ func runUpdate(o updateOpts) (updateResult, error) {
 	}
 	out, err := o.Smoke(tmp.Name())
 	if err != nil || !strings.HasPrefix(strings.TrimSpace(out), "tyrecon "+bi.Version) {
-		return res, errors.New("el binario nuevo no se ejecutó correctamente; no se cambió nada")
+		return res, errors.New(i18n.T("el binario nuevo no se ejecutó correctamente; no se cambió nada"))
 	}
 	if o.DryRun {
 		return res, nil
@@ -405,7 +406,7 @@ func runUpdate(o updateOpts) (updateResult, error) {
 func runRollback(target string) error {
 	backup, swap := target+".old", target+".swap"
 	if _, err := os.Stat(backup); err != nil {
-		return errors.New("no hay copia de respaldo (tyrecon.old) para restaurar")
+		return errors.New(i18n.T("no hay copia de respaldo (tyrecon.old) para restaurar"))
 	}
 	_ = os.Remove(swap)
 	if err := os.Rename(target, swap); err != nil {
