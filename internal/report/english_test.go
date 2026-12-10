@@ -69,3 +69,17 @@ func TestSpanishReportIsUnchangedByTheCatalog(t *testing.T) {
 		t.Error("Spanish must stay the default")
 	}
 }
+
+func TestScanTypeSaysWhenNoPortsWereProbed(t *testing.T) {
+	if got := ScanKind("standard", true); !strings.Contains(got, "sin conexiones a puertos") {
+		t.Fatalf("got %q", got)
+	}
+	i18n.Set(i18n.EN)
+	defer i18n.Set(i18n.ES)
+	if got := ScanKind("standard", true); got != "DNS, web and TLS only (no port connections)" {
+		t.Fatalf("got %q", got)
+	}
+	if got := ScanKind("standard", false); !strings.HasPrefix(got, "Full") {
+		t.Fatalf("got %q", got)
+	}
+}

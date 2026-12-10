@@ -92,6 +92,7 @@ type Result struct {
 	BuildCommit     string         `json:"build_commit"`
 	Domain          string         `json:"domain"`
 	Profile         string         `json:"profile"`
+	NoPorts         bool           `json:"no_ports,omitempty"` // the scan opened no TCP connections to resolved addresses
 	Status          string         `json:"status"`
 	StartedAt       time.Time      `json:"started_at"`
 	FinishedAt      time.Time      `json:"finished_at"`

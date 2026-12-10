@@ -11,7 +11,7 @@
 - Public sources are retried on overload and rate-limit answers (429, 498, 502, 503, 504). The last good answer of each source is kept per domain and used, marked as cached in the report, when the source is down. RapidDNS was added as a backup source.
 - Passive banner checks for SSH, SMTP, POP3 and IMAP, and banner verification for risky ports (FTP, Telnet, MySQL, PostgreSQL, Redis, Memcached, Docker API, Elasticsearch, VNC, RDP).
 - Catch-all (wildcard) hosts are detected and labelled instead of being listed as live names.
-- `--sin-puertos` scans without opening TCP connections to resolved addresses.
+- `--sin-puertos` scans without opening TCP connections to resolved addresses, and the report states it in the scan type.
 - A technical summary groups repeated timeouts and CDN error codes instead of listing them per asset.
 
 ### Changed

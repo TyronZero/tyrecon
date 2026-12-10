@@ -148,7 +148,7 @@ func runScan(ctx context.Context, out io.Writer, c Config, domain string, o scan
 			providers[i] = db.CacheSource(p)
 		}
 	}
-	fmt.Fprintf(out, i18n.T("Objetivo: %s | Tipo de escaneo: %s | Fuentes: %d\n"), domain, report.ScanKind(o.Profile), len(providers))
+	fmt.Fprintf(out, i18n.T("Objetivo: %s | Tipo de escaneo: %s | Fuentes: %d\n"), domain, report.ScanKind(o.Profile, o.NoPorts), len(providers))
 	if emit == nil {
 		emit = func(e recon.Event) {
 			if e.Kind == "start" || e.Kind == "done" || e.Kind == "limit" {

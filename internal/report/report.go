@@ -35,9 +35,15 @@ type Options struct {
 }
 
 // ScanKind describes a scan profile in plain Spanish.
-func ScanKind(profile string) string {
+func ScanKind(profile string, noPorts bool) string { return scanKind(profile, noPorts) }
+
+// scanKind adds that no ports were probed when the scan ran with --sin-puertos (or answer p in the console).
+func scanKind(profile string, noPorts bool) string {
 	switch profile {
 	case "standard":
+		if noPorts {
+			return i18n.T("Solo DNS, web y TLS (sin conexiones a puertos)")
+		}
 		return i18n.T("Completo (fuentes públicas, DNS, web y TLS)")
 	case "passive":
 		return i18n.T("Solo fuentes públicas (sin consultas al objetivo)")
@@ -276,7 +282,7 @@ func params(r recon.Result) [][]string {
 		sources = append(sources, fmt.Sprintf("%s (%s, %d)", i18n.T(c.Source), i18n.T(c.Status), c.Count))
 	}
 	rows := [][]string{
-		{i18n.T("Tipo de escaneo"), ScanKind(r.Profile)},
+		{i18n.T("Tipo de escaneo"), scanKind(r.Profile, r.NoPorts)},
 		{i18n.T("Inicio"), isoUTC(r.StartedAt)},
 		{i18n.T("Fin"), isoUTC(r.FinishedAt)},
 		{i18n.T("Duración"), duration(r)},

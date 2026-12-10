@@ -109,6 +109,7 @@ func Scan(ctx context.Context, p Plan, emit func(Event)) Result {
 					r = resumed(p.Resume)
 				} else {
 					r = Run(ctx, p.Domain, p.Profile, nil)
+					r.NoPorts = p.Active && !p.PortScan
 				}
 				r.Limitations = append([]string{offlineStartMsg}, r.Limitations...)
 				r.Status = worseStatus(r.Status, "parcial")
@@ -173,6 +174,7 @@ func Scan(ctx context.Context, p Plan, emit func(Event)) Result {
 			providers[i] = timedProvider{pr, l.SourceTimeout, send, len(p.Providers), &finished}
 		}
 		r = Run(ctx, p.Domain, p.Profile, providers)
+		r.NoPorts = p.Active && !p.PortScan
 		commit("fuentes")
 	} else {
 		recoverSources(ctx, &r, p, res, l, send, done)
