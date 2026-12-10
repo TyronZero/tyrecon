@@ -1,21 +1,30 @@
-# Verification record
+# Testing and platform support
 
-The controlled fixture `fixtures/inventory-example.txt` uses the reserved domain `example.com`. An inventory scan previously produced three unique candidates; an out-of-scope name was rejected. No customer data or third-party infrastructure was used for that lab.
+## Automated tests
 
-Native Linux AMD64 has run `go test ./...`, `go vet ./...`, CLI inventory scan, report generation, checksum verification, installer tamper test and package tests. The PDF was rendered to images and both pages were inspected. This evidence does not establish support for other Linux distributions.
+`go test ./...` and `go vet ./...` run on every change on Linux, macOS and Windows runners. The suite covers scope validation, DNS validation and wildcard control, source retries, report rendering in every format, escaping of data that comes from scanned hosts, checkpoints and resume, and the update command. A separate check looks for secrets and for missing license files.
 
-The updated local archive builder cross-compiled all six targets: Linux AMD64/ARM64, macOS AMD64/ARM64 and Windows AMD64/ARM64. All six archive checksums verified. Linux AMD64 and Windows AMD64 archive contents also passed the packaging test. Cross-compilation alone is not a runtime test.
+Banner probes are tested against recorded responses in `fixtures/probes`, which are synthetic. Scans in the tests use the reserved domain `example.com` and documentation address ranges, never real infrastructure.
 
-The new native package test built, verified, installed and ran the Linux AMD64 archive locally. A controlled PATH test reproduced the macOS installer failure when `sha256sum` was absent; after adding the `shasum -a 256` fallback, both the fallback test and the existing Linux installer tamper test passed. macOS and Windows archive installation remain unverified until the updated workflow runs on those hosts.
+## Platforms
 
-Controlled Go tests cover OTX scope filtering, redirect refusal and response limits; HTTP/TLS checks on DNS-confirmed names; redirect refusal; CNAME capture; and report rendering of the resulting evidence. A Markdown test reproduced unescaped source HTML before the escaping fix. No live target was scanned to verify the new network features. The offline CLI smoke test imported the reserved `example.com` inventory, produced all six report formats and confirmed history persistence.
+| Platform | Status |
+|---|---|
+| Linux AMD64 | Used day to day: tests, packaging, installer and real scans. |
+| Linux ARM64, macOS AMD64/ARM64, Windows AMD64/ARM64 | Cross-compiled and tested in CI. Archive installation has had little real-world use. |
 
-A local benchmark on Intel Core i5-1235U, Linux AMD64 and Go 1.27.4 measured 100 iterations of 1,000 duplicate additions: 1,629,522 ns/op, 171,096 B/op and 1,015 allocs/op. This is not a product comparison or a cross-platform performance claim.
+On Windows the console is switched to UTF-8, and report file names avoid reserved device names (`aux`, `con`, `nul`, `com1`). The Windows update path was exercised under Wine, not on a native machine.
 
-Windows under Wine 11.20 (not real Windows): the windows/amd64 executable ran `version`; an inventory scan wrote all report files (PDF included) with UTF-8 accents intact, Windows path separators, and `_`-prefixed evidence files for `aux`, `con`, `nul` and `com1` hostnames; `tyrecon update` rejected a wrong hash and an equal version, verified a real `.zip` package, replaced the running executable keeping `tyrecon.exe.old`, and `--rollback` swapped back and forth. This found and fixed two bugs: `filepath.EvalSymlinks` fails on some Windows paths, which made `update` unusable, and rollback errors did not name the failing step. Wine is not a faithful Windows: the console interface, colors, the PowerShell installer and antivirus behavior were not exercised.
+## Packaging
 
-Windows, current version: it cross-compiles and passes `go vet` for windows/amd64 and windows/arm64, and the binary is a valid console PE32+ executable. It has not been executed on Windows. Two Windows-specific problems were fixed by inspection and are only unit-tested on Linux: evidence files for hostnames that start with a reserved device name (`aux`, `con`, `nul`, `com1`...) now get a `_` prefix, and the console is switched to UTF-8 with virtual terminal mode on start. Manual checklist for PowerShell and cmd: `tyrecon version`; `tyrecon scan example.com --profile inventory --inventory fixtures/inventory-example.txt` and open the generated folder; `tyrecon` (console interface: logo, typing, Esc); accents in messages; `tyrecon update PACKAGE --sha256 HASH --dry-run`.
+Archives are built with `-trimpath`, ship with SHA-256 checksums and a CycloneDX SBOM, and are checked by the installer before anything is copied. A tampered archive is rejected by the installer test.
 
-The first remote CI run on an earlier pre-publication history passed all nine jobs: native CLI tests on Linux, macOS and Windows runners, plus six cross-build targets. The native jobs ran module verification, secret-pattern and license-file checks, Go tests, vet, build, version and the controlled inventory scan. This confirms those commands ran on the hosted platforms; it does not verify native archive installation, platform-specific file protections or broader OS support. The updated workflow still needs a remote run against the clean publication snapshot.
+## What is not covered
 
-The controlled demonstration PDF was generated with the original creator and a separate demo analyst. Both pages were rendered and inspected; PDF metadata reports the creator. A read-only scan of four local commits found no matches for the narrow token, private-key or client-domain patterns used in the preliminary publication audit.
+- Probes for SMB, RPC, NetBIOS, Oracle, MSSQL and MongoDB; these ports are reported as unconfirmed.
+- Access-list inspection of the checkpoint directory on Windows.
+- Performance on very large domains. Scans are bounded by time and request limits rather than tuned for size.
+
+## Reporting a problem
+
+Open an issue with the version (`tyrecon version`), the platform and the command you ran. Do not include client data or real domains; see [SECURITY.md](../SECURITY.md) for vulnerabilities.

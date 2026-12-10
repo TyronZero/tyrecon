@@ -149,5 +149,5 @@ Version 0.1.0. It has been tested thoroughly on Linux. On Windows it has been ch
 ## More information
 
 - [Technical reference](docs/technical.md): commands, configuration, what each scan does and environment variables.
-- [How it was verified](docs/verification.md) and the [roadmap](ROADMAP.md).
+- [Testing and platform support](docs/verification.md) and the [roadmap](ROADMAP.md).
 - License: [GNU AGPL-3.0](LICENSE). Dependencies keep their own licenses in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -149,5 +149,5 @@ Versión 0.1.0. Se ha probado a fondo en Linux. En Windows se ha comprobado que 
 ## Más información
 
 - [Referencia técnica](docs/technical.md): comandos, configuración, qué hace cada escaneo y variables de entorno.
-- [Cómo se verificó](docs/verification.md) y [hoja de ruta](ROADMAP.md).
+- [Pruebas y plataformas](docs/verification.md) y [hoja de ruta](ROADMAP.md).
 - Licencia: [GNU AGPL-3.0](LICENSE). Las dependencias conservan sus licencias en [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
