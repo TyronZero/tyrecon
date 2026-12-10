@@ -64,7 +64,7 @@ Findings are leads to verify, not confirmed vulnerabilities. No scan guarantees 
 
 ## Status of a scan
 
-`completo`: every step finished. `completo con avisos`: at least one public source returned an error but others worked. `parcial`: every source failed, or some names could not be checked by DNS in time (after retries). `interrumpido`: cancelled; what was found is kept. The report's **coverage** table lists every source with its status and error.
+`completo`: every step finished. `completo con avisos`: at least one public source returned an error but others worked. `parcial`: every source failed, or some names could not be checked by DNS in time (after retries), or the root domain's apex answers NXDOMAIN (response code of direct A queries, asked only when MX/NS/TXT are empty: system resolver first, then two public ones that must agree; any NOERROR or conflict means no warning; NODATA, timeout and SERVFAIL never count) and no source found any asset (first limitation: check the spelling; a dead DNS gets the DNS warning instead), or half or more of at least 20 DNS queries timed out or failed (unreliable resolver; NXDOMAIN does not count). `interrumpido`: cancelled; what was found is kept. Two informative limitations never change the status: an NXDOMAIN apex with passive assets ("ya no tiene registros DNS; los N activos proceden de fuentes históricas") and an unstable resolver (30% or more of at least 20 queries, wildcard control queries included, needed a retry; one notice with the totals of all batches, but the scan completed). The report's **coverage** table lists every source with its status and error.
 
 ## Asset states
 

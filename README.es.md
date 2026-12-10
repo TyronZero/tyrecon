@@ -106,7 +106,9 @@ Hay un [informe de ejemplo](examples/demo-report.pdf) con datos inventados para 
 | **nxdomain** / sin resolución | Ya no existe, o no se pudo comprobar. |
 | **Riesgo** alta / media / baja | Una pista de qué mirar primero. No es una calificación oficial. |
 
-El **estado del escaneo** puede ser *completo*, *completo con avisos*, *parcial* o *interrumpido*. *Completo con avisos* es lo habitual: una fuente pública (casi siempre un archivo histórico como crt.sh o Wayback) estaba caída, pero las demás funcionaron, así que el resultado es fiable; el informe indica qué fuente falló. *Parcial* significa que fallaron todas las fuentes o que algunos nombres no se pudieron comprobar a tiempo, así que puede faltar algo.
+Un puerto abierto de riesgo (por ejemplo Redis o una base de datos) aparece como **confirmado** cuando tyrecon leyó el saludo propio del servicio, y como **sin confirmar** cuando el puerto solo aceptó la conexión. Algunas direcciones aceptan conexiones en todos los puertos (un firewall o proxy que responde por todo); tyrecon las marca como *catch-all*, conserva sus puertos pero no se fía de ellos, e informa un solo hallazgo medio en vez de muchos altos.
+
+El **estado del escaneo** puede ser *completo*, *completo con avisos*, *parcial* o *interrumpido*. *Completo con avisos* es lo habitual: una fuente pública (casi siempre un archivo histórico como crt.sh o Wayback) estaba caída, pero las demás funcionaron, así que el resultado es fiable; el informe indica qué fuente falló. *Parcial* significa que fallaron todas las fuentes, que el DNS no respondió en la mitad o más de al menos 20 consultas, que el dominio raíz no existe (NXDOMAIN) y no hay activos conocidos (probablemente un error al escribirlo), o que algunos nombres no se pudieron comprobar a tiempo, así que puede faltar algo.
 
 ## Actualizar
 

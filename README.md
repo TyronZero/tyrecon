@@ -106,7 +106,9 @@ There is a [sample report](examples/demo-report.pdf) built from invented data so
 | **nxdomain** / no resolution | It no longer exists, or could not be checked. |
 | **Riesgo** (risk) alta / media / baja | A hint about what to look at first. It is not an official rating. |
 
-The **scan status** can be *completo* (complete), *completo con avisos* (complete with notices), *parcial* (partial) or *interrumpido* (interrupted). *Complete with notices* is common: one public source (often an archive such as crt.sh or Wayback) was down, but the others worked, so the result is reliable; the report says which source failed. *Partial* means that every source failed or some names could not be checked in time, so something may be missing.
+A risky open port (for example Redis or a database) is shown as **confirmed** when tyrecon read the service's own greeting, and as **unconfirmed** when the port merely accepted a connection. Some addresses accept connections on every port (a firewall or proxy that answers for everything); tyrecon marks them as *catch-all*, keeps their ports but does not trust them, and reports one medium finding instead of many high ones.
+
+The **scan status** can be *completo* (complete), *completo con avisos* (complete with notices), *parcial* (partial) or *interrumpido* (interrupted). *Complete with notices* is common: one public source (often an archive such as crt.sh or Wayback) was down, but the others worked, so the result is reliable; the report says which source failed. *Partial* means that every source failed, the DNS resolver mostly did not answer (half or more of at least 20 queries), the root domain does not exist (NXDOMAIN) and no assets are known (probably a typo), or some names could not be checked in time, so something may be missing.
 
 ## Update
 

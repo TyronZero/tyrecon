@@ -2,6 +2,7 @@ package recon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -89,7 +90,17 @@ func addAndValidateRef(ctx context.Context, r *Result, p Plan, res Resolver, l L
 	validateWeb(ctx, &sub, p.HTTP, l.WebWorkers, l.WebQPS, endpointsFor(p), nil)
 	r.Assets = append(r.Assets, sub.Assets...)
 	sort.Slice(r.Assets, func(i, j int) bool { return r.Assets[i].Name < r.Assets[j].Name })
-	r.Limitations = append(r.Limitations, sub.Limitations...)
+	r.dnsRetried += sub.dnsRetried
+	r.dnsQueries += sub.dnsQueries
+	for _, lim := range sub.Limitations {
+		if strings.HasPrefix(lim, dnsDownPrefix) {
+			markDNSUnreliable(r, lim)
+		} else if !strings.HasPrefix(lim, dnsUnstablePrefix) { // re-derived below from the totals
+			r.Limitations = append(r.Limitations, lim)
+		}
+	}
+	r.Status = worseStatus(r.Status, sub.Status)
+	markDNSUnstable(r)
 	r.Coverage = append(r.Coverage, Coverage{Source: source, Status: "completada", Count: len(fresh)})
 	send(Event{Stage: "san", Kind: "done", Done: len(fresh), Total: len(fresh)})
 }
@@ -119,7 +130,11 @@ func recurse(ctx context.Context, r *Result, res Resolver, l Limits, send func(E
 		if ctx.Err() != nil {
 			break
 		}
-		found, _ := DNSGuess{Labels: recursionLabels, Resolver: res, QPS: l.DNSQPS}.Find(ctx, sub)
+		found, err := DNSGuess{Labels: recursionLabels, Resolver: res, QPS: l.DNSQPS}.Find(ctx, sub)
+		var dnsErr *dnsUnreliableErr
+		if errors.As(err, &dnsErr) {
+			markDNSUnreliable(r, dnsErr.msg)
+		}
 		for _, f := range found {
 			if n, err := NormalizeAsset(f.Name, r.Domain); err == nil && !known[n] {
 				known[n] = true

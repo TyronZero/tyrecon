@@ -121,11 +121,7 @@ func (m tuiModel) tabBody(size int) (string, int) {
 			if i.Shared {
 				kind, kc = "compartida", cFaint
 			}
-			ports := make([]string, len(i.OpenPorts))
-			for k, p := range i.OpenPorts {
-				ports[k] = fmt.Sprint(p)
-			}
-			rows = append(rows, muted.Render(fmt.Sprintf("%-16s", i.IP))+" "+lipgloss.NewStyle().Foreground(kc).Render(fmt.Sprintf("%-12s", kind))+" "+faint.Render(fmt.Sprintf("%-30.30s", i.PTR))+" "+text.Render(strings.Join(ports, " ")))
+			rows = append(rows, muted.Render(fmt.Sprintf("%-16s", i.IP))+" "+lipgloss.NewStyle().Foreground(kc).Render(fmt.Sprintf("%-12s", kind))+" "+faint.Render(fmt.Sprintf("%-30.30s", i.PTR))+" "+text.Render(i.PortsLabel()))
 		}
 	}
 	var b strings.Builder

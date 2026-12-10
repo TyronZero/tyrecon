@@ -108,19 +108,11 @@ func weakLine(a recon.Asset) string {
 }
 
 func ipLine(i recon.IPInfo) string {
-	ports := "-"
-	if len(i.OpenPorts) > 0 {
-		var p []string
-		for _, n := range i.OpenPorts {
-			p = append(p, fmt.Sprint(n))
-		}
-		ports = strings.Join(p, ",")
-	}
 	kind := "propia"
 	if i.Shared {
 		kind = "compartida (CDN/nube)"
 	}
-	return fmt.Sprintf("%s | %s | %s | %s | puertos: %s", i.IP, i.PTR, i.Provider, kind, ports)
+	return fmt.Sprintf("%s | %s | %s | %s | puertos: %s", i.IP, i.PTR, i.Provider, kind, i.PortsLabel())
 }
 
 func changeLines(o Options) []string {
@@ -300,7 +292,7 @@ func markdown(r recon.Result, o Options) string {
 	}
 	b.WriteString("\n## Direcciones IP\n\n| IP | DNS inverso | Proveedor | Tipo | Puertos abiertos |\n|---|---|---|---|---|\n")
 	for _, i := range r.IPInfo {
-		fmt.Fprintf(&b, "| %s | %s | %s | %v | %v |\n", md(i.IP), md(i.PTR), md(i.Provider), map[bool]string{true: "compartida (CDN/nube)", false: "propia"}[i.Shared], portList(i.OpenPorts))
+		fmt.Fprintf(&b, "| %s | %s | %s | %v | %v |\n", md(i.IP), md(i.PTR), md(i.Provider), map[bool]string{true: "compartida (CDN/nube)", false: "propia"}[i.Shared], i.PortsLabel())
 	}
 	b.WriteString("\n## Cambios desde el escaneo anterior\n\n" + md(strings.Join(changeLines(o), "\n")) + "\n")
 	b.WriteString("\n## Inventario\n\n| Subdominio | Estado | Proveedor | Fuentes | CNAME | Evidencia | Web |\n|---|---|---|---|---|---|---|\n")
@@ -466,7 +458,7 @@ func htmlData(r recon.Result, o Options) ([]byte, error) {
 		if i.Shared {
 			kind = "compartida (CDN/nube)"
 		}
-		ips = append(ips, ipRow{i.IP, i.PTR, i.Provider, kind, portList(i.OpenPorts)})
+		ips = append(ips, ipRow{i.IP, i.PTR, i.Provider, kind, i.PortsLabel()})
 	}
 	for _, a := range r.Assets {
 		if len(a.Web) > 0 {
@@ -627,7 +619,7 @@ func pdfData(path string, r recon.Result, o Options) error {
 		if i.Shared {
 			kind = "compartida"
 		}
-		ipRows = append(ipRows, []string{i.IP, i.PTR, i.Provider, kind, portList(i.OpenPorts)})
+		ipRows = append(ipRows, []string{i.IP, i.PTR, i.Provider, kind, i.PortsLabel()})
 	}
 	tableSection("Direcciones IP", "", []float64{38, 54, 30, 24, 32}, []string{"IP", "DNS inverso", "Proveedor", "Tipo", "Puertos abiertos"}, ipRows, "Sin direcciones analizadas.")
 	var weakRows [][]string
@@ -666,15 +658,4 @@ func issueTitles(is []recon.Issue) string {
 		t = append(t, i.Severity+": "+i.Title)
 	}
 	return strings.Join(t, "; ")
-}
-
-func portList(p []int) string {
-	if len(p) == 0 {
-		return "-"
-	}
-	var s []string
-	for _, n := range p {
-		s = append(s, fmt.Sprint(n))
-	}
-	return strings.Join(s, ", ")
 }

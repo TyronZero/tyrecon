@@ -87,6 +87,8 @@ const (
 )
 
 var (
+	pctRE      = regexp.MustCompile(`%[0-9a-fA-F]{2}`)
+	uRE        = regexp.MustCompile(`\\u([0-9a-fA-F]{4})`)
 	scriptRE   = regexp.MustCompile(`(?is)<script[^>]+src\s*=\s*["']([^"']+)["']`)
 	metaGenRE  = regexp.MustCompile(`(?is)<meta[^>]+name\s*=\s*["']generator["'][^>]*content\s*=\s*["']([^"']+)["']`)
 	secHeaders = []string{"Strict-Transport-Security", "Content-Security-Policy", "X-Frame-Options", "X-Content-Type-Options", "Referrer-Policy"}
@@ -94,6 +96,20 @@ var (
 
 // harvestHosts returns the unique in-scope hostnames mentioned in text.
 func harvestHosts(text, scope string) []string {
+	// \uXXXX (JSON escapes, e.g. "\u002f") become their character in one pass, only when it is printable
+	// ASCII; any other escape becomes a space so "\u2215api.example.com" does not read as host "u2215api...". Two %XX passes then undo double encoding (%252F).
+	text = uRE.ReplaceAllStringFunc(text, func(m string) string {
+		if c, _ := strconv.ParseUint(m[2:], 16, 16); c >= 0x20 && c < 0x7f {
+			return string(rune(c))
+		}
+		return " "
+	})
+	for i := 0; i < 2; i++ {
+		text = pctRE.ReplaceAllStringFunc(text, func(m string) string {
+			b, _ := strconv.ParseUint(m[1:], 16, 8)
+			return string([]byte{byte(b)})
+		})
+	}
 	re := regexp.MustCompile(`(?i)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+` + regexp.QuoteMeta(scope))
 	seen := map[string]bool{}
 	var out []string

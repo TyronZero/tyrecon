@@ -265,3 +265,20 @@ func TestReportFolderHasTimeAndOnlyFourFiles(t *testing.T) {
 		t.Fatalf("expected 4 files, got %d", len(entries))
 	}
 }
+
+func TestReportsMarkConfirmedAndCatchAll(t *testing.T) {
+	r := recon.Result{ID: "c1", Domain: "example.com", Status: "completo",
+		IPInfo: []recon.IPInfo{{IP: "203.0.113.5", OpenPorts: []int{22, 6379}, CatchAll: true, Verified: map[int]string{6379: "+PONG"}}}}
+	md := markdown(r, Options{})
+	for _, want := range []string{"6379 (confirmado)", "acepta todo"} {
+		if !strings.Contains(md, want) {
+			t.Fatalf("markdown sin %q", want)
+		}
+	}
+	if strings.Contains(md, "22 (confirmado)") {
+		t.Fatal("22 no está confirmado")
+	}
+	if !strings.Contains(ipLine(r.IPInfo[0]), "6379 (confirmado)") {
+		t.Fatal(ipLine(r.IPInfo[0]))
+	}
+}

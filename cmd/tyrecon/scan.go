@@ -100,11 +100,16 @@ func runScan(ctx context.Context, out io.Writer, c Config, domain string, o scan
 	if e != nil {
 		return r, "", e
 	}
+	printSummary(out, r, path)
+	return r, path, nil
+}
+
+// printSummary writes the closing console lines: result header, reports path and every limitation.
+func printSummary(out io.Writer, r recon.Result, path string) {
 	fmt.Fprintf(out, "ID: %s | Estado: %s | Activos únicos: %d | Duración: %s\nInformes: %s\n", r.ID, r.Status, len(r.Assets), r.FinishedAt.Sub(r.StartedAt).Round(time.Millisecond), path)
 	for _, x := range r.Limitations {
 		fmt.Fprintln(out, "Limitación:", x)
 	}
-	return r, path, nil
 }
 
 // openDB creates the database directory on first use.

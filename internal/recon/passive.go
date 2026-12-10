@@ -9,8 +9,11 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/net/dns/dnsmessage"
 )
 
 // fetchBody GETs one URL from a fixed https host, never following redirects
@@ -145,7 +148,11 @@ type recordResolver interface {
 }
 
 // DNSRecords reads the domain's own MX, NS and SPF records for in-scope names.
-type DNSRecords struct{ Resolver recordResolver }
+type DNSRecords struct {
+	Resolver recordResolver
+	// apexNX tells whether the apex answers NXDOMAIN; nil uses apexNXDOMAIN. Tests replace it.
+	apexNX func(context.Context, string) (bool, error)
+}
 
 func (DNSRecords) Name() string { return "Registros DNS (MX, NS, SPF)" }
 
@@ -196,5 +203,82 @@ func (p DNSRecords) Find(ctx context.Context, domain string) ([]Finding, error) 
 	if len(out) == 0 && len(errs) > 0 {
 		return nil, errs[0]
 	}
+	// MX, NS and TXT came back empty (Go reports NXDOMAIN and NODATA alike): only an NXDOMAIN
+	// answer for the apex itself proves the name does not exist. A host with just an A record is fine.
+	if len(mx)+len(ns)+len(txt) == 0 {
+		apex := p.apexNX
+		if apex == nil {
+			apex = apexNXDOMAIN
+		}
+		if nx, err := apex(ctx, domain); err == nil && nx {
+			return nil, errNoDNSRecords
+		}
+	}
 	return out, nil
 }
+
+// apexNXDOMAIN decides, from response codes of direct apex A queries, whether the name does not exist.
+// The machine's own resolver (the one MX/NS/TXT used) goes first, because under a VPN or split-horizon
+// DNS a public resolver may say NXDOMAIN for a name that resolves internally.
+func apexNXDOMAIN(ctx context.Context, domain string) (bool, error) {
+	sys := systemServers()
+	var pub []string
+	for _, s := range publicBackups {
+		if !slices.Contains(sys, s) {
+			pub = append(pub, s)
+		}
+	}
+	return apexRcode(ctx, sys[:min(len(sys), 2)], pub[:min(len(pub), 2)], domain)
+}
+
+type apexAnswer int
+
+const (
+	apexUnknown apexAnswer = iota // timeout, SERVFAIL, refused: no verdict
+	apexNX
+	apexExists // NOERROR, with or without records
+)
+
+// askApex returns the first verdict among servers (a dead one is skipped).
+func askApex(ctx context.Context, servers []string, domain string) apexAnswer {
+	for _, s := range servers {
+		m, err := rawQuery(ctx, s, domain, dnsmessage.TypeA)
+		switch {
+		case err != nil:
+		case m.RCode == dnsmessage.RCodeNameError:
+			return apexNX
+		case m.RCode == dnsmessage.RCodeSuccess:
+			return apexExists
+		}
+	}
+	return apexUnknown
+}
+
+// apexRcode says true (NXDOMAIN) only when no resolver says the name exists and the answers agree:
+// the system resolver gives NXDOMAIN or is silent, and the public ones give NXDOMAIN (both of them when
+// the system one is silent). Any NOERROR, or a conflict between resolvers, or silence, is no verdict.
+func apexRcode(ctx context.Context, system, public []string, domain string) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	sysAns := askApex(ctx, system, domain)
+	if sysAns == apexExists {
+		return false, nil
+	}
+	nx := 0
+	for _, s := range public {
+		switch askApex(ctx, []string{s}, domain) {
+		case apexExists:
+			return false, nil // conflict between resolvers
+		case apexNX:
+			nx++
+		}
+	}
+	if sysAns == apexNX || nx >= 2 { // sysAns is apexUnknown otherwise
+		return true, nil
+	}
+	return false, errors.New("sin veredicto")
+}
+
+// errNoDNSRecords marks a root domain whose apex answers NXDOMAIN; Run turns it into a
+// "check the spelling" warning when no source found anything either.
+var errNoDNSRecords = errors.New("el dominio no tiene registros DNS")

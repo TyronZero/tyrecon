@@ -12,4 +12,6 @@ This roadmap records implementation status, not release promises. A local cross-
 | Rights | Official AGPL text, original creator notice and dependency inventory | Legal review, complete third-party notices, publication approval |
 | Repository | Clean single-commit snapshot prepared locally; not yet published | Verify the new history and artifacts, then obtain owner approval before public visibility |
 
+| Port verification | Read-only banner probes confirm FTP, Telnet, MySQL, VNC, Redis, Memcached, Docker API, Elasticsearch (plain HTTP, and HTTPS for 8.x default security), PostgreSQL and RDP; catch-all addresses are flagged | Add probes for SMB, RPC, NetBIOS, Oracle, MSSQL and MongoDB (today they stay "sin confirmar") |
+
 Later work includes infrastructure intelligence, further passive sources, native packages and package-manager distribution. No release date or unsupported platform claim is implied.

@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -54,7 +56,8 @@ func ValidateDNS(ctx context.Context, r *Result, res Resolver) {
 // validateDNS resolves every asset concurrently (bounded) and fills its status.
 // Assets not reached before ctx ends keep their status and are reported once.
 func validateDNS(ctx context.Context, r *Result, res Resolver, workers, qps int, progress func(done, total int, note string)) {
-	wild, ctrlErr := wildcardControl(ctx, res, r.Domain, 5*time.Second)
+	cres := &countingResolver{Resolver: res}
+	wild, ctrlErr := wildcardControl(ctx, cres, r.Domain, 5*time.Second)
 	if ctrlErr != nil {
 		r.Limitations = append(r.Limitations, "No se pudo establecer control wildcard: "+ctrlErr.Error())
 	}
@@ -127,6 +130,7 @@ func validateDNS(ctx context.Context, r *Result, res Resolver, workers, qps int,
 	})
 	// A burst of lookups can saturate the resolver and time out many names at once; retry only
 	// those, slower and with a longer wait, so "no comprobado" means the DNS really did not answer.
+	retried := map[int]bool{} // assets that needed a second try, even if it worked
 	for round := 0; round < 2 && ctx.Err() == nil; round++ {
 		var retry []int
 		for i := range r.Assets {
@@ -136,6 +140,9 @@ func validateDNS(ctx context.Context, r *Result, res Resolver, workers, qps int,
 		}
 		if len(retry) == 0 {
 			break
+		}
+		for _, i := range retry {
+			retried[i] = true
 		}
 		forEach(ctx, len(retry), min(workers, 4), min(max(qps, 1), 10), func(ctx context.Context, k int) {
 			check(ctx, retry[k], 8*time.Second)
@@ -148,6 +155,21 @@ func validateDNS(ctx context.Context, r *Result, res Resolver, workers, qps int,
 	sort.Ints(idx)
 	for _, i := range idx {
 		r.Limitations = append(r.Limitations, fails[i])
+	}
+	total := 0
+	for i := range r.Assets {
+		if !skipped[i] && r.Assets[i].Status != "candidato" {
+			total++
+		}
+	}
+	// The wildcard control queries (up to 3, all of them or until the first failure) are DNS queries too.
+	queries, failed := total+int(cres.n.Load()), len(fails)
+	if ctrlErr != nil {
+		failed++
+	}
+	msg, bad := dnsUnreliable(failed, queries)
+	if bad && ctx.Err() == nil {
+		markDNSUnreliable(r, msg)
 	}
 	pending := 0
 	for i := range r.Assets {
@@ -163,6 +185,78 @@ func validateDNS(ctx context.Context, r *Result, res Resolver, workers, qps int,
 			r.Status = "parcial"
 		}
 	}
+	if ctx.Err() == nil {
+		r.dnsRetried += len(retried)
+		r.dnsQueries += queries
+		markDNSUnstable(r)
+	}
+}
+
+// countingResolver counts the lookups made through it.
+type countingResolver struct {
+	Resolver
+	n atomic.Int32
+}
+
+func (c *countingResolver) LookupIP(ctx context.Context, name string) ([]net.IP, error) {
+	c.n.Add(1)
+	return c.Resolver.LookupIP(ctx, name)
+}
+
+const dnsUnstablePrefix = "DNS inestable"
+
+// markDNSUnstable keeps one informative limitation with the scan's accumulated retry figures: when
+// retries rescued many queries (the scan is complete but the resolver is flaky) it replaces the
+// previous figures, otherwise it removes them. Never together with the dead-DNS warning.
+func markDNSUnstable(r *Result) {
+	r.Limitations = slices.DeleteFunc(r.Limitations, func(l string) bool { return strings.HasPrefix(l, dnsUnstablePrefix) })
+	if r.dnsQueries >= dnsFailMin && float64(r.dnsRetried) >= dnsRetryRatio*float64(r.dnsQueries) &&
+		(r.Status == "completo" || r.Status == "completo con avisos") &&
+		!slices.ContainsFunc(r.Limitations, func(l string) bool { return strings.HasPrefix(l, dnsDownPrefix) }) {
+		r.Limitations = append([]string{fmt.Sprintf(dnsUnstablePrefix+": %d de %d consultas necesitaron reintentos; el escaneo se completó pero repítalo si faltan resultados.", r.dnsRetried, r.dnsQueries)}, r.Limitations...)
+	}
+}
+
+// shortcut: fixed heuristic (half failed, at least 20 queries); tune if real scans disagree.
+const (
+	dnsFailRatio = 0.5
+	dnsFailMin   = 20
+	// dnsRetryRatio is the share of queries needing a retry that reads as an unstable resolver.
+	dnsRetryRatio = 0.3
+)
+
+// dnsUnreliableErr is returned by a source whose resolver mostly failed, so Run can degrade the scan.
+type dnsUnreliableErr struct{ msg string }
+
+func (e *dnsUnreliableErr) Error() string { return e.msg }
+
+const dnsDownPrefix = "El DNS no respondió"
+
+// markDNSUnreliable puts the dead-resolver limitation first (console and TUI show it, not the
+// per-name noise) and degrades a complete scan to parcial. Idempotent on the limitation.
+func markDNSUnreliable(r *Result, msg string) {
+	if !slices.ContainsFunc(r.Limitations, func(l string) bool { return strings.HasPrefix(l, dnsDownPrefix) }) {
+		r.Limitations = append([]string{msg}, r.Limitations...)
+	}
+	r.Status = worseStatus(r.Status, "parcial")
+}
+
+var statusRank = map[string]int{"completo": 0, "completo con avisos": 1, "parcial": 2, "interrumpido": 3}
+
+// worseStatus returns the more degraded of two scan statuses.
+func worseStatus(a, b string) string {
+	if statusRank[b] > statusRank[a] {
+		return b
+	}
+	return a
+}
+
+// dnsUnreliable reports a resolver that mostly failed (timeouts, SERVFAIL; never NXDOMAIN).
+func dnsUnreliable(failed, total int) (string, bool) {
+	if total < dnsFailMin || float64(failed) < dnsFailRatio*float64(total) {
+		return "", false
+	}
+	return fmt.Sprintf(dnsDownPrefix+": %d de %d consultas caducaron o fallaron; el resultado no es fiable. Compruebe su resolvedor/VPN y repita el escaneo.", failed, total), true
 }
 func ipStrings(ips []net.IP) []string {
 	m := map[string]bool{}
