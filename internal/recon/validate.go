@@ -26,6 +26,9 @@ type SystemResolver struct{}
 // LookupIP asks the system resolver and, only when it fails or times out (not on NXDOMAIN),
 // retries against backup resolvers so one flaky resolver does not hide real names.
 func (SystemResolver) LookupIP(ctx context.Context, name string) ([]net.IP, error) {
+	if o := dnsServersOverride(); len(o) > 0 {
+		return lookupServers(ctx, o, name)
+	}
 	ips, err := net.DefaultResolver.LookupIP(ctx, "ip", name)
 	if err == nil {
 		return ips, nil
@@ -39,14 +42,32 @@ func (SystemResolver) LookupIP(ctx context.Context, name string) ([]net.IP, erro
 	return nil, err
 }
 func (SystemResolver) LookupAddr(ctx context.Context, addr string) ([]string, error) {
-	return net.DefaultResolver.LookupAddr(ctx, addr)
+	return stdResolver().LookupAddr(ctx, addr)
 }
 func (SystemResolver) LookupTXT(ctx context.Context, name string) ([]string, error) {
-	return net.DefaultResolver.LookupTXT(ctx, name)
+	return stdResolver().LookupTXT(ctx, name)
 }
 func (SystemResolver) servers() []string { return systemServers() }
+
+// publicRescue are asked once, only for names the system resolver failed on; tests replace it.
+var publicRescue = []string{"1.1.1.1:53", "9.9.9.9:53"}
+
+// rescueServers is empty when the user fixed --dns: their choice is final.
+func (SystemResolver) rescueServers() []string {
+	if dnsServersOverride() != nil {
+		return nil
+	}
+	return publicRescue
+}
+
+// rescueResolver answers A/AAAA from fixed servers.
+type rescueResolver struct{ servers []string }
+
+func (r rescueResolver) LookupIP(ctx context.Context, name string) ([]net.IP, error) {
+	return lookupServers(ctx, r.servers, name)
+}
 func (SystemResolver) LookupCNAME(ctx context.Context, name string) (string, error) {
-	return net.DefaultResolver.LookupCNAME(ctx, name)
+	return stdResolver().LookupCNAME(ctx, name)
 }
 func ValidateDNS(ctx context.Context, r *Result, res Resolver) {
 	d := DefaultLimits()
@@ -55,6 +76,9 @@ func ValidateDNS(ctx context.Context, r *Result, res Resolver) {
 
 // validateDNS resolves every asset concurrently (bounded) and fills its status.
 // Assets not reached before ctx ends keep their status and are reported once.
+// Rates of the retry rounds and of the public-resolver rescue; variables so tests do not wait on them.
+var dnsRetryQPS, dnsRetryMinQPS, dnsRescueQPS = 10, 1, 50
+
 func validateDNS(ctx context.Context, r *Result, res Resolver, workers, qps int, progress func(done, total int, note string)) {
 	cres := &countingResolver{Resolver: res}
 	wild, ctrlErr := wildcardControl(ctx, cres, r.Domain, 5*time.Second)
@@ -66,11 +90,14 @@ func validateDNS(ctx context.Context, r *Result, res Resolver, workers, qps int,
 	var done int
 	var skipped = make([]bool, len(r.Assets))
 	fails := map[int]string{}
+	pc := newPacer()
+	lookup := res
 	check := func(ctx context.Context, i int, timeout time.Duration) {
 		a := &r.Assets[i]
 		qctx, cancel := context.WithTimeout(ctx, timeout)
-		ips, e := res.LookupIP(qctx, a.Name)
+		ips, e := lookup.LookupIP(qctx, a.Name)
 		cancel()
+		pc.observe(ctx, e)
 		var limit string
 		if e != nil {
 			if dnsErr, ok := e.(*net.DNSError); ok && dnsErr.IsNotFound {
@@ -113,7 +140,7 @@ func validateDNS(ctx context.Context, r *Result, res Resolver, workers, qps int,
 		}
 		mu.Unlock()
 	}
-	forEach(ctx, len(r.Assets), workers, qps, func(ctx context.Context, i int) {
+	forEachPaced(ctx, len(r.Assets), workers, qps, pc, func(ctx context.Context, i int) {
 		check(ctx, i, 5*time.Second)
 		mu.Lock()
 		done++
@@ -144,9 +171,62 @@ func validateDNS(ctx context.Context, r *Result, res Resolver, workers, qps int,
 		for _, i := range retry {
 			retried[i] = true
 		}
-		forEach(ctx, len(retry), min(workers, 4), min(max(qps, 1), 10), func(ctx context.Context, k int) {
+		forEach(ctx, len(retry), min(workers, 4), min(max(qps, dnsRetryMinQPS), dnsRetryQPS), func(ctx context.Context, k int) {
 			check(ctx, retry[k], 8*time.Second)
 		})
+	}
+	// Last resort: the system resolver failed in bulk (VPN/NAT/VM); ask public resolvers once for the
+	// failed names. Only a positive answer may fill a "no_comprobado": NXDOMAIN or silence from a public
+	// resolver must not override what a split-horizon system resolver could not say.
+	if rs, ok := res.(interface{ rescueServers() []string }); ok && ctx.Err() == nil {
+		total := 0
+		for i := range r.Assets {
+			if !skipped[i] && r.Assets[i].Status != "candidato" {
+				total++
+			}
+		}
+		q, f := total+int(cres.n.Load()), len(fails)
+		if ctrlErr != nil {
+			f++
+		}
+		if _, bad := dnsUnreliable(f, q); bad && len(rs.rescueServers()) > 0 {
+			lookup = rescueResolver{rs.rescueServers()}
+			// Every positive answer of the rescue is classified with a control made by the same public
+			// resolvers (they may have a wildcard the system resolver does not); no control, no confirmation.
+			w, e := wildcardControl(ctx, lookup, r.Domain, 5*time.Second)
+			wild, ctrlErr = w, e
+			var failedIdx []int
+			for i := range fails {
+				if r.Assets[i].Status == "no_comprobado" {
+					failedIdx = append(failedIdx, i)
+				}
+			}
+			sort.Ints(failedIdx)
+			saved := map[int]Asset{}
+			savedFail := map[int]string{}
+			for _, i := range failedIdx {
+				saved[i], savedFail[i] = r.Assets[i], fails[i]
+			}
+			forEach(ctx, len(failedIdx), min(workers, 8), dnsRescueQPS, func(ctx context.Context, k int) {
+				check(ctx, failedIdx[k], 5*time.Second)
+			})
+			fixed := 0
+			for _, i := range failedIdx {
+				a := &r.Assets[i]
+				if a.Status == "sin_resolucion" || a.Status == "no_comprobado" || len(a.IPs) == 0 {
+					r.Assets[i] = saved[i]
+					mu.Lock()
+					fails[i] = savedFail[i]
+					mu.Unlock()
+					continue
+				}
+				fixed++
+				a.Evidence[len(a.Evidence)-1].Reference = "consulta A/AAAA vía resolvedor público (el del sistema falló)"
+			}
+			if ctx.Err() == nil {
+				r.Limitations = append(r.Limitations, fmt.Sprintf("El resolvedor del sistema falló; %d nombres se reintentaron con resolvedores públicos (%d resueltos).", len(failedIdx), fixed))
+			}
+		}
 	}
 	idx := make([]int, 0, len(fails))
 	for i := range fails {

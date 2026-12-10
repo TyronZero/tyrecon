@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -141,9 +142,15 @@ func analyze(r *Result, now time.Time) {
 			case ok:
 				confirmed++
 				addIssue(&r.Issues, "alta", where, "confirmado por banner: "+ev)
-			case ip.CatchAll:
+			case slices.Contains(ip.BannerUnchecked, p):
+				addIssue(&r.Issues, "baja", fmt.Sprintf("%s abierto sin comprobar el servicio (%s:%d)", name, ip.IP, p), "se perdió la conexión al verificar el banner; repita el escaneo para confirmarlo")
+			case ip.CatchAll || ip.CatchAllUnknown:
+				why := "la IP acepta conexiones en cualquier puerto y el servicio no respondió como " + name
+				if !ip.CatchAll {
+					why = "se perdió la conexión al comprobar si la IP acepta todo y el servicio no respondió como " + name + "; repita el escaneo"
+				}
 				unconfirmed++
-				addIssue(&r.Issues, "baja", fmt.Sprintf("%s abierto sin confirmar (%s:%d)", name, ip.IP, p), "la IP acepta conexiones en cualquier puerto y el servicio no respondió como "+name)
+				addIssue(&r.Issues, "baja", fmt.Sprintf("%s abierto sin confirmar (%s:%d)", name, ip.IP, p), why)
 			default:
 				addIssue(&r.Issues, "alta", where, "puerto abierto a Internet en una IP que no es de CDN o nube")
 			}

@@ -5,8 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -19,7 +22,18 @@ type scanOpts struct {
 	Profile, Inventory, Analyst, Company string
 	Ranges                               []string // extra declared blocks (CIDR), added to own_ranges
 	OTX, CRTSH                           bool
+	DNS                                  []string              // resolvers (--dns); empty: config dns, then the system's
+	Resume                               string                // --reanudar: "" no, resumeLatest, or a checkpoint ID
+	NoCheckpoint                         bool                  // --sin-checkpoint: write no checkpoints
+	NetWait                              time.Duration         // --espera-red: 0 default, negative: do not wait
+	Confirm                              func(msg string) bool // asked only when the checkpoint is old and there is a terminal; nil: go on
 }
+
+// resumeLatest is the --reanudar value without an ID: the newest checkpoint of that domain and profile.
+const resumeLatest = "ultimo"
+
+// checkpointDir lives next to the history database, in the app's own data directory.
+func checkpointDir(c Config) string { return filepath.Join(filepath.Dir(c.Database), "checkpoints") }
 
 // reportOptions picks the name shown as analyst: explicit input, then config.
 // The tool's own authorship line is separate and always kept.
@@ -55,7 +69,68 @@ func runScan(ctx context.Context, out io.Writer, c Config, domain string, o scan
 	if o.Profile == "inventory" && o.Inventory == "" {
 		return zero, "", errors.New("inventory requiere --inventory")
 	}
-	blocks, err := recon.ParseRanges(append(append([]string{}, c.OwnRanges...), o.Ranges...))
+	cpDir := checkpointDir(c)
+	var blocks []netip.Prefix
+	var err error
+	var resume *recon.Checkpoint
+	var stale time.Duration
+	if o.Resume != "" {
+		id := o.Resume
+		if id == resumeLatest {
+			id = ""
+		}
+		path, e := recon.FindCheckpoint(cpDir, domain, o.Profile, id)
+		if e != nil {
+			return zero, "", e
+		}
+		cp, e := recon.LoadCheckpoint(path)
+		if e == nil {
+			e = cp.Validate(domain, o.Profile)
+		}
+		if e != nil {
+			return zero, "", e
+		}
+		resume = &cp
+		if age := time.Since(cp.SavedAt); age > recon.ResumeMaxAge {
+			stale = age
+			if o.Confirm != nil && !o.Confirm(recon.StaleNote(age)+" ¿Continuar?") {
+				return zero, "", errors.New("reanudación cancelada; " + "inicie un escaneo nuevo (sin --reanudar)")
+			}
+		}
+		if len(o.DNS) == 0 { // the same configuration as the interrupted scan unless the user says otherwise
+			o.DNS = cp.Config.DNS
+		}
+		if !configuredScopeAllows(cp.Domain, c.AuthorizedDomains) {
+			return zero, "", errors.New("dominio fuera del alcance configurado (authorized_domains)")
+		}
+		// The --rango blocks of the interrupted scan are part of its state: flag > checkpoint > config.
+		// A different --rango is refused (never mixed); config own_ranges are added below as always.
+		have, e := normalizedRanges(o.Ranges)
+		if e != nil {
+			return zero, "", e
+		}
+		want, e := normalizedRanges(cp.Config.Ranges) // same rules as --rango: a doctored checkpoint cannot widen the scope
+		if e != nil {
+			return zero, "", fmt.Errorf("el punto de control no es válido (%v); inicie un escaneo nuevo (sin --reanudar)", e)
+		}
+		if len(have) > 0 && !slices.Equal(have, want) {
+			return zero, "", fmt.Errorf("configuración incompatible: el punto de control se hizo con los rangos [%s] y ahora se piden [%s]; reanude sin --rango o inicie un escaneo nuevo (sin --reanudar)", strings.Join(want, ", "), strings.Join(have, ", "))
+		}
+		o.Ranges = want
+	}
+	cliRanges, err := normalizedRanges(o.Ranges) // what the checkpoint stores: the config's own_ranges are not copied into it
+	if err != nil {
+		return zero, "", err
+	}
+	blocks, err = recon.ParseRanges(uniqueRanges(append(append([]string{}, c.OwnRanges...), cliRanges...)))
+	if err != nil {
+		return zero, "", err
+	}
+	dnsIn := o.DNS
+	if len(dnsIn) == 0 {
+		dnsIn = c.DNS
+	}
+	dnsServers, err := recon.ParseDNSServers(dnsIn)
 	if err != nil {
 		return zero, "", err
 	}
@@ -63,12 +138,23 @@ func runScan(ctx context.Context, out io.Writer, c Config, domain string, o scan
 	fmt.Fprintf(out, "Objetivo: %s | Tipo de escaneo: %s | Fuentes: %d\n", domain, report.ScanKind(o.Profile), len(providers))
 	if emit == nil {
 		emit = func(e recon.Event) {
-			if e.Kind == "start" || e.Kind == "done" {
+			if e.Kind == "start" || e.Kind == "done" || e.Kind == "limit" {
 				fmt.Fprintf(out, "  [%s] %s %s\n", e.Stage, e.Kind, e.Msg)
 			}
 		}
 	}
-	r := recon.Scan(ctx, recon.Plan{Domain: domain, Profile: o.Profile, Providers: providers, Active: o.Profile == "standard", ExtraPorts: true, PortScan: true, OwnRanges: blocks}, emit)
+	plan := recon.Plan{Domain: domain, Profile: o.Profile, Providers: providers, Active: o.Profile == "standard", ExtraPorts: true, PortScan: true, OwnRanges: blocks, DNS: dnsServers,
+		NetWatch: true, NetWait: o.NetWait, Resume: resume}
+	if !o.NoCheckpoint {
+		plan.Checkpoint = func(cp recon.Checkpoint) error {
+			cp.Config = recon.CheckpointConfig{DNS: dnsServers, Ranges: cliRanges}
+			return recon.SaveCheckpoint(cpDir, cp)
+		}
+	}
+	if resume != nil {
+		fmt.Fprintf(out, "Reanudando el escaneo %s: fases ya completadas (%s) no se repiten. Rangos: %s | DNS: %s\n", resume.Result.ID, strings.Join(resume.Completed, ", "), orNone(cliRanges), orNone(dnsServers))
+	}
+	r := recon.Scan(ctx, plan, emit)
 	r.EffectiveConfig = map[string]any{"profile": o.Profile, "scope": domain}
 	if len(blocks) > 0 {
 		var b []string
@@ -77,8 +163,17 @@ func runScan(ctx context.Context, out io.Writer, c Config, domain string, o scan
 		}
 		r.EffectiveConfig["declared_ranges"] = strings.Join(b, ", ")
 	}
+	if len(dnsServers) > 0 {
+		r.EffectiveConfig["dns"] = strings.Join(dnsServers, ", ")
+	}
 	if o.Profile == "standard" {
 		r.EffectiveConfig["wordlist"] = len(recon.CommonDNSLabels)
+	}
+	if resume != nil {
+		r.EffectiveConfig["resumed_from"] = resume.Result.ID
+		if stale > 0 {
+			r.Limitations = append(r.Limitations, recon.StaleNote(stale))
+		}
 	}
 	if o.Profile == "inventory" {
 		r.Limitations = append(r.Limitations, "Inventario importado sin validación DNS actual")
@@ -100,6 +195,12 @@ func runScan(ctx context.Context, out io.Writer, c Config, domain string, o scan
 	if e != nil {
 		return r, "", e
 	}
+	if !o.NoCheckpoint && (r.Status == "completo" || r.Status == "completo con avisos") {
+		recon.RemoveCheckpoint(cpDir, r.ID) // finished cleanly: nothing left to resume
+		if resume != nil {
+			recon.RemoveCheckpoint(cpDir, resume.Result.ID)
+		}
+	}
 	printSummary(out, r, path)
 	return r, path, nil
 }
@@ -118,4 +219,42 @@ func openDB(c Config) (*storage.DB, error) {
 		return nil, err
 	}
 	return storage.Open(c.Database)
+}
+
+// normalizedRanges validates --rango values with the scan's own rules and returns them masked, sorted, unique.
+func normalizedRanges(in []string) ([]string, error) {
+	ps, err := recon.ParseRanges(in)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, p := range ps {
+		out = append(out, p.String())
+	}
+	sort.Strings(out)
+	return slices.Compact(out), nil
+}
+
+// uniqueRanges drops repeated blocks (config and flag may name the same one) so they are swept once.
+func uniqueRanges(in []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range in {
+		k := strings.TrimSpace(s)
+		if p, err := netip.ParsePrefix(k); err == nil {
+			k = p.Masked().String()
+		}
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func orNone(l []string) string {
+	if len(l) == 0 {
+		return "ninguno"
+	}
+	return strings.Join(l, ", ")
 }

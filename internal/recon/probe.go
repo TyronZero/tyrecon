@@ -30,6 +30,7 @@ type probe struct {
 
 const httpGet = "GET %s HTTP/1.0\r\nHost: localhost\r\nUser-Agent: tyrecon\r\nConnection: close\r\n\r\n"
 
+// SSH, SMTP (25 and 587 in clear), POP3 and IMAP are passive reads: nothing is sent. Implicit-TLS ports (465, 993, 995) have no probe.
 // shortcut: SMB, RPC, NetBIOS, Oracle, MSSQL and MongoDB have no probe and stay "sin confirmar"; see ROADMAP.md.
 var probes = []probe{
 	{21, "FTP", nil, 256, func(b []byte) string {
@@ -47,6 +48,11 @@ var probes = []probe{
 		}
 		return ""
 	}, false},
+	{22, "SSH", nil, 255, sshBanner, false},
+	{25, "SMTP", nil, 256, smtpBanner, false},
+	{587, "SMTP", nil, 256, smtpBanner, false},
+	{110, "POP3", nil, 256, func(b []byte) string { return okGreeting(b, "+OK") }, false},
+	{143, "IMAP", nil, 256, func(b []byte) string { return okGreeting(b, "* OK") }, false},
 	{23, "Telnet", nil, 64, func(b []byte) string {
 		if len(b) >= 3 && b[0] == 0xff && b[1] >= 251 && b[1] <= 254 {
 			return "negociación Telnet (IAC)"
@@ -123,6 +129,33 @@ var probes = []probe{
 	}, false},
 }
 
+// sshBanner: the identification string starts exactly with "SSH-2.<digit>-" or "SSH-1.99-".
+func sshBanner(b []byte) string {
+	if !(len(b) > 8 && string(b[:6]) == "SSH-2." && isDigit(b[6]) && b[7] == '-' || len(b) > 9 && string(b[:9]) == "SSH-1.99-") {
+		return ""
+	}
+	return firstLine(b)
+}
+
+// smtpBanner: a 220 greeting that names SMTP or ESMTP (FTP also greets with 220; its probe refuses "smtp").
+func smtpBanner(b []byte) string {
+	if len(b) > 4 && string(b[:4]) == "220 " && strings.Contains(strings.ToLower(firstLine(b)), "smtp") {
+		return firstLine(b)
+	}
+	return ""
+}
+
+// okGreeting accepts POP3 "+OK" and IMAP "* OK" greetings: the prefix, then a space or the end of the line.
+func okGreeting(b []byte, prefix string) string {
+	if len(b) < len(prefix) || string(b[:len(prefix)]) != prefix {
+		return ""
+	}
+	if len(b) > len(prefix) && b[len(prefix)] != ' ' && b[len(prefix)] != '\r' && b[len(prefix)] != '\n' {
+		return ""
+	}
+	return firstLine(b)
+}
+
 // tlsProbes run only when the plain probe of the same port did not confirm.
 // ES 8.x with default security is HTTPS-only: plain HTTP gets the socket closed with 0 bytes.
 var tlsProbes = []probe{
@@ -194,14 +227,33 @@ func probeAddr(ctx context.Context, addr string, p probe) string {
 // probeConn runs p on an open connection, closes it and returns the evidence, or "" when not confirmed.
 // The whole probe is capped by one absolute deadline and by ctx, so a tarpit dripping bytes cannot stretch it.
 func probeConn(ctx context.Context, c net.Conn, p probe) string {
-	if buf := probeBytes(ctx, c, p); len(buf) > 0 {
-		return p.ok(buf)
-	}
-	return ""
+	ev, _ := probeConnErr(ctx, c, p)
+	return ev
 }
 
-// probeBytes sends p.send and returns what the service answers (nil on any failure).
+// probeConnErr is probeConn plus the error of a connection that was lost while talking (unreachable/down;
+// a read timeout or a reset is just a silent or closing service and is not reported).
+func probeConnErr(ctx context.Context, c net.Conn, p probe) (string, error) {
+	buf, err := probeBytesErr(ctx, c, p)
+	if len(buf) > 0 {
+		return p.ok(buf), nil
+	}
+	return "", err
+}
+
 func probeBytes(ctx context.Context, c net.Conn, p probe) []byte {
+	b, _ := probeBytesErr(ctx, c, p)
+	return b
+}
+
+// probeBytesErr sends p.send and returns what the service answers (nil on any failure) and, when the failure
+// was the network becoming unreachable, that error.
+func probeBytesErr(ctx context.Context, c net.Conn, p probe) (out []byte, lost error) {
+	note := func(err error) {
+		if lost == nil && isNetUnreachable(err) {
+			lost = err
+		}
+	}
 	raw := c // c is reassigned to the TLS conn below; the closers must keep the raw one (no data race, no close_notify write)
 	defer raw.Close()
 	defer context.AfterFunc(ctx, func() { _ = raw.Close() })()
@@ -211,14 +263,16 @@ func probeBytes(ctx context.Context, c net.Conn, p probe) []byte {
 		// shortcut: no certificate verification, because this is reconnaissance of the service type
 		// (targets usually have self-signed certs) and only a fixed GET / with no credentials is sent.
 		tc := tls.Client(c, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12})
-		if tc.HandshakeContext(ctx) != nil {
-			return nil
+		if err := tc.HandshakeContext(ctx); err != nil {
+			note(err)
+			return nil, lost
 		}
 		c = tc
 	}
 	if len(p.send) > 0 {
 		if _, err := c.Write(p.send); err != nil {
-			return nil
+			note(err)
+			return nil, lost
 		}
 	}
 	buf := make([]byte, 0, p.max)
@@ -227,12 +281,13 @@ func probeBytes(ctx context.Context, c net.Conn, p probe) []byte {
 		n, err := c.Read(chunk[:p.max-len(buf)])
 		buf = append(buf, chunk[:n]...)
 		if err != nil {
+			note(err)
 			break
 		}
 		// After the first bytes, wait only briefly for the rest: many services keep the socket open.
 		_ = c.SetReadDeadline(minTime(time.Now().Add(150*time.Millisecond), deadline))
 	}
-	return buf
+	return buf, lost
 }
 
 func probeFor(port int) (probe, bool) {

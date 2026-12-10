@@ -9,15 +9,71 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
 )
 
+// dnsOverride holds the resolvers the user fixed with --dns / `dns:`; nil means "use the system's".
+// shortcut: one process-wide setting (a scan at a time); move it into Plan/Resolver if scans ever run in parallel.
+var dnsOverride atomic.Pointer[[]string]
+
+// SetDNSServers makes every DNS query use these resolvers (host:port, already parsed); nil restores the system's.
+func SetDNSServers(servers []string) {
+	if len(servers) == 0 {
+		dnsOverride.Store(nil)
+		return
+	}
+	dnsOverride.Store(&servers)
+}
+
+func dnsServersOverride() []string {
+	if p := dnsOverride.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
+// ParseDNSServers validates "1.1.1.1", "1.1.1.1:5353", "2606:4700::1111" or "[::1]:53" and returns host:port.
+func ParseDNSServers(in []string) ([]string, error) {
+	var out []string
+	for _, raw := range in {
+		s := strings.TrimSpace(raw)
+		if ip, err := netip.ParseAddr(s); err == nil {
+			out = append(out, net.JoinHostPort(ip.String(), "53"))
+			continue
+		}
+		ap, err := netip.ParseAddrPort(s)
+		if err != nil || ap.Port() == 0 {
+			return nil, fmt.Errorf("resolvedor DNS inválido %q: use una IP (1.1.1.1, 2606:4700::1111) o IP:puerto (1.1.1.1:5353, [::1]:53)", raw)
+		}
+		out = append(out, ap.String())
+	}
+	return out, nil
+}
+
+// stdResolver is Go's resolver, or one that only talks to the user's --dns servers.
+func stdResolver() *net.Resolver {
+	servers := dnsServersOverride()
+	if len(servers) == 0 {
+		return net.DefaultResolver
+	}
+	var n atomic.Uint32
+	return &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, network, servers[int(n.Add(1)-1)%len(servers)])
+	}}
+}
+
 // systemServers returns the resolvers of this machine (resolv.conf) or a public fallback.
 func systemServers() []string {
+	if o := dnsServersOverride(); len(o) > 0 {
+		return o
+	}
 	var out []string
 	if f, err := os.Open("/etc/resolv.conf"); err == nil {
 		defer f.Close()
@@ -194,7 +250,7 @@ type AXFR struct{}
 func (AXFR) Name() string { return "AXFR (servidores NS propios)" }
 
 func (AXFR) Find(ctx context.Context, domain string) ([]Finding, error) {
-	nss, err := net.DefaultResolver.LookupNS(ctx, domain)
+	nss, err := stdResolver().LookupNS(ctx, domain)
 	if err != nil {
 		return nil, nil // no NS visible: nothing to try, not a failure
 	}
@@ -203,7 +259,7 @@ func (AXFR) Find(ctx context.Context, domain string) ([]Finding, error) {
 		if i >= 8 || ctx.Err() != nil {
 			break
 		}
-		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", strings.TrimSuffix(ns.Host, "."))
+		ips, err := stdResolver().LookupNetIP(ctx, "ip", strings.TrimSuffix(ns.Host, "."))
 		if err != nil || len(ips) == 0 || !IsPublicIP(ips[0]) {
 			continue
 		}
@@ -224,7 +280,10 @@ var publicBackups = []string{"1.1.1.1:53", "9.9.9.9:53", "8.8.8.8:53"}
 // backupServers lists the machine's own resolvers first, then public ones, starting at a
 // different point per name so the load spreads.
 func backupServers(name string) []string {
-	all := append(systemServers(), publicBackups...)
+	all := systemServers()
+	if dnsServersOverride() == nil { // with --dns the user's resolvers are the only ones
+		all = append(all, publicBackups...)
+	}
 	seen := map[string]bool{}
 	var uniq []string
 	for _, s := range all {
@@ -284,3 +343,6 @@ func lookupServers(ctx context.Context, servers []string, name string) ([]net.IP
 	}
 	return nil, last
 }
+
+// StdResolver exposes the resolver that honors --dns to callers outside the package (reverse lookups).
+func StdResolver() *net.Resolver { return stdResolver() }

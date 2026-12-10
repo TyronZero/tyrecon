@@ -55,6 +55,11 @@ var positives = map[int]string{
 	2375:  dockerOK,
 	9200:  "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n{\"name\":\"n1\",\"cluster_name\":\"docker-cluster\"}",
 	5432:  "S",
+	22:    "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13\r\n",
+	25:    "220 mail.example.com ESMTP Postfix\r\n",
+	587:   "220 mail.example.com ESMTP Postfix\r\n",
+	110:   "+OK Dovecot ready.\r\n",
+	143:   "* OK [CAPABILITY IMAP4rev1] Dovecot ready.\r\n",
 	3389:  "\x03\x00\x00\x0b\x06\xd0\x00\x00\x12\x34\x00",
 }
 
@@ -361,5 +366,50 @@ func TestCanaryDialsBoundedToThreePerAddress(t *testing.T) {
 	scanOwnPorts(context.Background(), infos, DefaultLimits(), func(Event) {})
 	if want := 2 * (3 + len(scanPorts)); dials != want {
 		t.Fatalf("conexiones=%d, esperadas %d", dials, want)
+	}
+}
+
+// The mail and SSH greetings must not be taken for one another (a 220 FTP banner is not SMTP).
+func TestPassiveBannerValidatorsAreStrict(t *testing.T) {
+	for name, tc := range map[string]struct {
+		port int
+		in   string
+		want bool
+	}{
+		"ssh 2.0":            {22, "SSH-2.0-OpenSSH_9.6\r\n", true},
+		"ssh 1.99":           {22, "SSH-1.99-Cisco-1.25\n", true},
+		"ssh 1.5 no":         {22, "SSH-1.5-old\r\n", false},
+		"ssh sin guion":      {22, "SSH-2.0\r\n", false},
+		"ssh minúsculas":     {22, "ssh-2.0-x\r\n", false},
+		"ssh binario":        {22, "SSH-2.0-\x00\x01\r\n", false},
+		"smtp sin esmtp":     {25, "220 hola\r\n", false},
+		"smtp con guion":     {25, "220-mail ESMTP\r\n", false},
+		"ftp 220":            {25, "220 (vsFTPd 3.0.5)\r\n", false},
+		"smtp 587":           {587, "220 smtp.example.com SMTP ready\r\n", true},
+		"pop3 ok":            {110, "+OK\r\n", true},
+		"pop3 pegado":        {110, "+OKAY\r\n", false},
+		"pop3 err":           {110, "-ERR no\r\n", false},
+		"imap bye":           {143, "* BYE go away\r\n", false},
+		"imap pegado":        {143, "* OKAY\r\n", false},
+		"http en pop3":       {110, "HTTP/1.1 400 Bad Request\r\n\r\n", false},
+		"imap binario en ok": {143, "* OK \x01\x02\r\n", false},
+	} {
+		p, _ := probeFor(tc.port)
+		if got := p.ok([]byte(tc.in)) != ""; got != tc.want {
+			t.Errorf("%s: confirmado=%v, quería %v", name, got, tc.want)
+		}
+	}
+}
+
+// These ports are not risky: a confirmed banner marks the port list but raises no issue.
+func TestPassiveBannerPortsRaiseNoIssues(t *testing.T) {
+	r := Result{Domain: "example.com", IPInfo: []IPInfo{{IP: "203.0.113.5", OpenPorts: []int{22, 25, 110, 143, 587},
+		Verified: map[int]string{22: "SSH-2.0-x", 25: "220 x ESMTP", 110: "+OK", 143: "* OK", 587: "220 x ESMTP"}}}}
+	analyze(&r, time.Now())
+	if len(r.Issues) != 0 {
+		t.Fatalf("%+v", r.Issues)
+	}
+	if got := r.IPInfo[0].PortsLabel(); !strings.Contains(got, "22 (confirmado)") || !strings.Contains(got, "143 (confirmado)") {
+		t.Fatal(got)
 	}
 }

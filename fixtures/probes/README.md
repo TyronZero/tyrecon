@@ -19,3 +19,5 @@ Capturadas el 2026-12-08 enviando los bytes de cada sonda a un servicio real en 
 Comando tipo: `docker run -d --name tyrecon-fx-X -p 127.0.0.1:<alto>:<puerto> <imagen>` y volcado de lo que lee la sonda tras enviar `probe.send`.
 
 Elasticsearch con seguridad por defecto (8.13.4, sin `xpack.security.enabled=false`): HTTP plano a 9200 recibe cierre de conexión con 0 bytes (el log del nodo dice `received plaintext http traffic on an https channel`); solo por TLS responde 401 con `WWW-Authenticate: ... realm="security"`. Por tanto la sonda en claro no confirma ese caso (lo cubre un test de respuesta vacía) y la sonda TLS (`tlsProbes`) lo confirma; solo se intenta si la de texto claro no confirmó.
+
+SSH (22), SMTP (25, 587), POP3 (110) e IMAP (143) son lecturas pasivas (no se envía nada). Sus respuestas positivas en `probe_test.go` son **sintéticas** (saludos mínimos según los RFC 4253, 5321, 1939 y 3501), no capturas reales; sustitúyalas por capturas de OpenSSH/Postfix/Dovecot cuando haya contenedores a mano.

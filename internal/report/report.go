@@ -301,7 +301,7 @@ func markdown(r recon.Result, o Options) string {
 		for _, e := range a.Evidence {
 			refs = append(refs, e.Reference)
 		}
-		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s |\n", md(a.Name), md(a.Status), md(a.Provider), md(strings.Join(a.Sources, ", ")), md(strings.Join(a.CNAMEs, ", ")), md(strings.Join(refs, ", ")), md(webSummary(a.Web)))
+		fmt.Fprintf(&b, "| %s | %s | %s | %s | %s | %s | %s |\n", md(a.Name), md(a.Status), md(a.Provider), md(strings.Join(a.Sources, ", ")), md(strings.Join(a.CNAMEs, ", ")), md(strings.Join(refs, ", ")), md(webSummary(quietWeb(a.Web))))
 	}
 	b.WriteString("\n## Cobertura\n\n")
 	for _, c := range r.Coverage {
@@ -315,7 +315,14 @@ func markdown(r recon.Result, o Options) string {
 	for _, x := range r.Limitations {
 		fmt.Fprintf(&b, "- %s\n", md(x))
 	}
-	b.WriteString("\nNo se garantiza cobertura completa ni seguridad del dominio.\n\n---\n" + credit + "\n")
+	b.WriteString("\nNo se garantiza cobertura completa ni seguridad del dominio.\n")
+	if groups := techSummary(r); len(groups) > 0 {
+		b.WriteString("\n## Resumen técnico\n\n" + techNote(groups) + "\n\n")
+		for _, g := range groups {
+			fmt.Fprintf(&b, "- %s\n  - %s\n", md(g.Line()), md(g.Compact()))
+		}
+	}
+	b.WriteString("\n---\n" + credit + "\n")
 	return b.String()
 }
 
@@ -383,7 +390,7 @@ func liveStats(r recon.Result) (LiveStats, []LiveRow) {
 		}
 		var extra []string
 		for _, c := range a.Web {
-			if c.Error == "" && c.StatusCode > 0 && c.Port != 0 && c.Port != 80 && c.Port != 443 {
+			if c.Error == "" && c.StatusCode > 0 && !cdnCode(c.StatusCode) && c.Port != 0 && c.Port != 80 && c.Port != 443 {
 				extra = append(extra, fmt.Sprintf("%d:%d", c.Port, c.StatusCode))
 			}
 		}
@@ -461,8 +468,8 @@ func htmlData(r recon.Result, o Options) ([]byte, error) {
 		ips = append(ips, ipRow{i.IP, i.PTR, i.Provider, kind, i.PortsLabel()})
 	}
 	for _, a := range r.Assets {
-		if len(a.Web) > 0 {
-			webs = append(webs, a.Name+": "+webSummary(a.Web))
+		if q := quietWeb(a.Web); len(q) > 0 {
+			webs = append(webs, a.Name+": "+webSummary(q))
 		}
 		if len(a.CNAMEs) > 0 {
 			cnames = append(cnames, a.Name+": "+strings.Join(a.CNAMEs, ", "))
@@ -485,7 +492,10 @@ func htmlData(r recon.Result, o Options) ([]byte, error) {
 		Changes   []string
 		Coverage  []covRow
 		Credit    string
-	}{r, o, cover(r, o), confirmed(r), params(r), stats, live, FindingRows(r), weak, ips, webs, cnames, changeLines(o), cov, credit})
+		Tech      []techGroup
+		TechNote  string
+		TechAll   []string
+	}{r, o, cover(r, o), confirmed(r), params(r), stats, live, FindingRows(r), weak, ips, webs, cnames, changeLines(o), cov, credit, techSummary(r), techNote(techSummary(r)), techDetail(r)})
 	if e != nil {
 		return nil, e
 	}
@@ -592,12 +602,8 @@ func pdfData(path string, r recon.Result, o Options) error {
 	section("Infraestructura", strings.Join(cnameLines, "\n")+"\nASN, proveedor y CDN no identificados.")
 	var webRows [][]string
 	for _, a := range r.Assets {
-		for _, w := range a.Web {
+		for _, w := range quietWeb(a.Web) {
 			target := fmt.Sprintf("%s:%d", w.Scheme, w.Port)
-			if w.Error != "" {
-				webRows = append(webRows, []string{a.Name, target, "sin respuesta", "", "", w.Error})
-				continue
-			}
 			cert := ""
 			if w.CertIssuer != "" {
 				cert = w.CertIssuer
@@ -640,7 +646,18 @@ func pdfData(path string, r recon.Result, o Options) error {
 	tableSection("Cobertura real", "", []float64{62, 28, 20, 68}, []string{"Fuente", "Estado", "Nombres", "Nota"}, covRows, "Sin fuentes.")
 	tableSection("Parametros del escaneo", "", []float64{50, 128}, []string{"Parámetro", "Valor"}, params(r), "")
 	section("Evidencias y limitaciones", strings.Join(r.Limitations, "\n"))
-	section("Metodologia y conclusion", "Se consolidaron nombres de las fuentes configuradas. No se realizaron pruebas de explotacion. No se garantiza cobertura completa ni seguridad del dominio.\n\n"+credit)
+	method := "Se consolidaron nombres de las fuentes configuradas. No se realizaron pruebas de explotacion. No se garantiza cobertura completa ni seguridad del dominio."
+	groups := techSummary(r)
+	if len(groups) == 0 {
+		section("Metodologia y conclusion", method+"\n\n"+credit)
+	} else {
+		section("Metodologia y conclusion", method)
+		var tl []string
+		for _, g := range groups {
+			tl = append(tl, "- "+g.Line()+"\n  "+g.Compact())
+		}
+		section("Resumen tecnico", techNote(groups)+"\n"+strings.Join(tl, "\n")+"\n\n"+credit)
+	}
 	return p.OutputFileAndClose(path)
 }
 

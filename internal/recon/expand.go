@@ -85,9 +85,21 @@ func addAndValidateRef(ctx context.Context, r *Result, p Plan, res Resolver, l L
 			Evidence: []Evidence{{Source: source, Reference: ref, ObservedAt: now}}, FirstSeen: now, LastSeen: now})
 	}
 	send(Event{Stage: "san", Kind: "start", Total: len(fresh), Msg: fmt.Sprintf("%d nombres nuevos (%s)", len(fresh), source)})
+	validateFresh(ctx, r, p, res, l, fresh, true, true)
+	r.Coverage = append(r.Coverage, Coverage{Source: source, Status: "completada", Count: len(fresh)})
+	send(Event{Stage: "san", Kind: "done", Done: len(fresh), Total: len(fresh)})
+}
+
+// validateFresh validates only the fresh assets (DNS and/or web, as asked) and merges them into r with the
+// warnings and status they carry.
+func validateFresh(ctx context.Context, r *Result, p Plan, res Resolver, l Limits, fresh []Asset, doDNS, doWeb bool) {
 	sub := Result{Domain: r.Domain, Status: "completo", Assets: fresh}
-	validateDNS(ctx, &sub, res, l.DNSWorkers, l.DNSQPS, nil)
-	validateWeb(ctx, &sub, p.HTTP, l.WebWorkers, l.WebQPS, endpointsFor(p), nil)
+	if doDNS {
+		validateDNS(ctx, &sub, res, l.DNSWorkers, l.DNSQPS, nil)
+	}
+	if doWeb {
+		validateWeb(ctx, &sub, p.HTTP, l.WebWorkers, l.WebQPS, endpointsFor(p), nil)
+	}
 	r.Assets = append(r.Assets, sub.Assets...)
 	sort.Slice(r.Assets, func(i, j int) bool { return r.Assets[i].Name < r.Assets[j].Name })
 	r.dnsRetried += sub.dnsRetried
@@ -101,8 +113,6 @@ func addAndValidateRef(ctx context.Context, r *Result, p Plan, res Resolver, l L
 	}
 	r.Status = worseStatus(r.Status, sub.Status)
 	markDNSUnstable(r)
-	r.Coverage = append(r.Coverage, Coverage{Source: source, Status: "completada", Count: len(fresh)})
-	send(Event{Stage: "san", Kind: "done", Done: len(fresh), Total: len(fresh)})
 }
 
 // recurse tries recursionLabels under confirmed single-label subdomains, with a wildcard

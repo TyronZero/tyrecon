@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/TyronZero/tyrecon/internal/recon"
 	"github.com/TyronZero/tyrecon/internal/report"
@@ -22,6 +23,7 @@ type Config struct {
 	Database          string   `yaml:"database"`
 	AuthorizedDomains []string `yaml:"authorized_domains"`
 	OwnRanges         []string `yaml:"own_ranges"` // IPv4 blocks of the target (CIDR) swept and scanned by IP
+	DNS               []string `yaml:"dns"`        // resolvers that replace /etc/resolv.conf (IP or IP:port); empty: the system's
 	Company           string   `yaml:"company"`
 	Owner             string   `yaml:"owner"`
 	Analyst           string   `yaml:"analyst"`
@@ -61,6 +63,18 @@ func providersForScan(profile, inventory string, includeOTX, includeCRTSH bool) 
 		providers = append(providers, recon.DNSRecords{}, recon.AXFR{}, recon.DNSGuess{})
 	}
 	return providers
+}
+
+// confirmIfTTY asks yes/no on an interactive terminal; without one it never blocks and answers yes.
+func confirmIfTTY(msg string) bool {
+	if !isTerminal(os.Stdin) {
+		return true
+	}
+	fmt.Fprintf(os.Stderr, "%s [s/N] ", msg)
+	var ans string
+	_, _ = fmt.Fscanln(os.Stdin, &ans)
+	ans = strings.ToLower(strings.TrimSpace(ans))
+	return ans == "s" || ans == "si" || ans == "sí" || ans == "y"
 }
 
 func main() {
@@ -161,11 +175,19 @@ func command() *cobra.Command {
 		fmt.Println("Go: incorporado en binario; SQLite: incorporado; PDF: incorporado; crt.sh: opcional, requiere red")
 	}})
 	var profile, inventory string
-	var ranges []string
+	var ranges, dnsServers []string
 	var jsonl bool
 	var authorized, noColor, includeOTX, includeCRTSH, noCRTSH bool
-	var analyst, company string
-	scan := &cobra.Command{Use: "scan DOMINIO", Args: cobra.ExactArgs(1), Short: "Ejecuta reconocimiento y genera informes", RunE: func(cmd *cobra.Command, args []string) error {
+	var analyst, company, resume string
+	var netWait time.Duration
+	var noCheckpoint bool
+	scan := &cobra.Command{Use: "scan DOMINIO [ID]", Args: cobra.RangeArgs(1, 2), Short: "Ejecuta reconocimiento y genera informes", RunE: func(cmd *cobra.Command, args []string) error {
+		if len(args) == 2 { // `--reanudar ID` with a space: the ID arrives as a second argument
+			if resume != resumeLatest {
+				return errors.New("sobra un argumento: use un solo dominio")
+			}
+			resume = args[1]
+		}
 		domain, e := recon.NormalizeDomain(args[0])
 		if e != nil {
 			return e
@@ -180,7 +202,12 @@ func command() *cobra.Command {
 		if jsonl { // machine output on stdout, human progress on stderr
 			out = os.Stderr
 		}
-		r, _, e := runScan(ctx, out, c, domain, scanOpts{Profile: profile, Inventory: inventory, OTX: includeOTX, CRTSH: includeCRTSH && !noCRTSH, Analyst: analyst, Company: company, Ranges: ranges}, nil)
+		nw := netWait
+		if nw <= 0 {
+			nw = -1 // --espera-red 0: detect and mark, do not wait
+		}
+		r, _, e := runScan(ctx, out, c, domain, scanOpts{Profile: profile, Inventory: inventory, OTX: includeOTX, CRTSH: includeCRTSH && !noCRTSH, Analyst: analyst, Company: company, Ranges: ranges, DNS: dnsServers,
+			Resume: resume, NoCheckpoint: noCheckpoint, NetWait: nw, Confirm: confirmIfTTY}, nil)
 		if jsonl {
 			if we := writeJSONL(os.Stdout, r); we != nil && e == nil {
 				e = we
@@ -192,6 +219,7 @@ func command() *cobra.Command {
 	scan.Flags().BoolVar(&jsonl, "jsonl", false, "Imprime un objeto JSON por activo en stdout (el progreso va a stderr)")
 	scan.Flags().StringVar(&company, "company", "", "Empresa que aparece en el informe")
 	scan.Flags().StringSliceVar(&ranges, "rango", nil, "Bloque IPv4 (CIDR, máx. /20) que usted declara del objetivo: se barre, escanea y analiza por IP")
+	scan.Flags().StringSliceVar(&dnsServers, "dns", nil, "Resolvedores DNS que sustituyen a los del sistema, p. ej. 1.1.1.1,8.8.8.8 (IP o IP:puerto); útil bajo VPN/NAT/VM")
 	scan.Flags().StringVar(&profile, "profile", "standard", "standard (completo), passive o inventory")
 	scan.Flags().StringVar(&inventory, "inventory", "", "Archivo de inventario, un nombre por línea")
 	scan.Flags().BoolVar(&authorized, "authorized", false, "Obsoleto: ya no es necesario")
@@ -199,6 +227,10 @@ func command() *cobra.Command {
 	scan.Flags().BoolVar(&includeOTX, "otx", false, "Añade AlienVault OTX; puede rechazar consultas anónimas")
 	scan.Flags().BoolVar(&includeCRTSH, "crtsh", true, "Consulta crt.sh (por defecto); puede tardar o no responder")
 	scan.Flags().BoolVar(&noCRTSH, "no-crtsh", false, "Omite crt.sh aunque se haya solicitado")
+	scan.Flags().StringVar(&resume, "reanudar", "", "Continúa un escaneo interrumpido desde su punto de control: --reanudar (el último de ese dominio y perfil) o --reanudar=ID")
+	scan.Flags().Lookup("reanudar").NoOptDefVal = resumeLatest
+	scan.Flags().DurationVar(&netWait, "espera-red", recon.DefaultNetWait, "Máximo que se espera a que vuelva una conexión caída durante una fase (0: no esperar)")
+	scan.Flags().BoolVar(&noCheckpoint, "sin-checkpoint", false, "No escribe puntos de control (no se podrá reanudar si el proceso muere)")
 	scan.Flags().BoolVar(&noColor, "no-color", false, "Desactiva colores")
 	_ = noColor
 	root.AddCommand(scan)

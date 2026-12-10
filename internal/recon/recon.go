@@ -75,6 +75,8 @@ type WebCheck struct {
 	MissingHeaders []string `json:"missing_headers,omitempty"`
 	// Tech lists hints from Server, X-Powered-By and the generator meta tag.
 	Tech []string `json:"tech,omitempty"`
+
+	netErr error // the transport error, kept to tell a lost connection from a closed port
 }
 type Coverage struct {
 	Source string `json:"source"`
@@ -215,11 +217,14 @@ func (i *Inventory) Assets() []Asset {
 	sort.Slice(out, func(x, y int) bool { return out[x].Name < out[y].Name })
 	return out
 }
-func Run(ctx context.Context, root, profile string, providers []Provider) Result {
-	start := time.Now().UTC()
+func newID() string {
 	idbytes := make([]byte, 8)
 	_, _ = rand.Read(idbytes)
-	r := Result{SchemaVersion: "1.0", ID: hex.EncodeToString(idbytes), EngineVersion: Version, Creator: Creator, BuildCommit: buildRevision(), Domain: root, Profile: profile, Status: "completo", StartedAt: start}
+	return hex.EncodeToString(idbytes)
+}
+func Run(ctx context.Context, root, profile string, providers []Provider) Result {
+	start := time.Now().UTC()
+	r := Result{SchemaVersion: "1.0", ID: newID(), EngineVersion: Version, Creator: Creator, BuildCommit: buildRevision(), Domain: root, Profile: profile, Status: "completo", StartedAt: start}
 	inv := NewInventory(root)
 	type outcome struct {
 		found []Finding

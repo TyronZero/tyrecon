@@ -440,10 +440,10 @@ func (m tuiModel) start() (tea.Model, tea.Cmd) {
 }
 
 func (m tuiModel) width() int {
-	if m.w < 80 {
+	if m.w <= 0 { // size not known yet
 		return 100
 	}
-	return min(m.w-2, 140)
+	return min(max(m.w-2, 20), 140)
 }
 
 func (m tuiModel) rule() string { return faint.Render(strings.Repeat("─", m.width())) }
@@ -758,13 +758,15 @@ func (m tuiModel) resultView() string {
 	b.WriteString(m.statusBar("estado "+r.Status, r.FinishedAt.Sub(r.StartedAt).Round(time.Second).String()) + "\n\n")
 	// Five cells of identical width, each with a track of identical length, so the bars are symmetric.
 	const gap = 3
-	cw := max((m.width()-2-4*gap)/5, 14)
+	const minCW = 14
+	perLine := min(max((m.width()-2+gap)/(minCW+gap), 1), 5)
+	cw := max((m.width()-2-(perLine-1)*gap)/perLine, 4)
 	cell := func(label string, n int, c lipgloss.Style) (string, string) {
 		num := fmt.Sprint(n)
 		head := c.Render(label) + strings.Repeat(" ", max(cw-len([]rune(label))-len(num), 1)) + text.Bold(true).Render(num)
 		fill := 0
 		if mx > 0 && n > 0 {
-			fill = max(n*cw/mx, 1)
+			fill = min(max(n*cw/mx, 1), cw)
 		}
 		return head, c.Render(strings.Repeat("━", fill)) + lipgloss.NewStyle().Foreground(cLine).Render(strings.Repeat("─", cw-fill))
 	}
@@ -778,7 +780,11 @@ func (m tuiModel) resultView() string {
 		heads, bars = append(heads, h), append(bars, br)
 	}
 	sep := strings.Repeat(" ", gap)
-	b.WriteString(" " + strings.Join(heads, sep) + "\n " + strings.Join(bars, sep) + "\n\n")
+	for i := 0; i < len(heads); i += perLine {
+		j := min(i+perLine, len(heads))
+		b.WriteString(" " + strings.Join(heads[i:j], sep) + "\n " + strings.Join(bars[i:j], sep) + "\n")
+	}
+	b.WriteString("\n")
 	sev := map[string]int{}
 	for _, i := range r.Issues {
 		sev[i.Severity]++
@@ -791,8 +797,13 @@ func (m tuiModel) resultView() string {
 	dot := func(c lipgloss.Color, n int, label string) string {
 		return lipgloss.NewStyle().Foreground(c).Render("●") + " " + muted.Render(fmt.Sprintf("%d %s", n, label))
 	}
-	fmt.Fprintf(&b, " %s   %s\n\n", text.Render(fmt.Sprintf("%d encontrados · %d vivos · %d IP", len(r.Assets), len(r.Assets)-hidden, len(r.IPInfo))),
-		dot(cBad, sev["alta"], "alta")+"   "+dot(cWarn, sev["media"], "media")+"   "+dot(cMuted, sev["baja"], "baja"))
+	dots := dot(cBad, sev["alta"], "alta") + "   " + dot(cWarn, sev["media"], "media") + "   " + dot(cMuted, sev["baja"], "baja")
+	count := text.Render(fmt.Sprintf("%d encontrados · %d vivos · %d IP", len(r.Assets), len(r.Assets)-hidden, len(r.IPInfo)))
+	if m.width() < 72 { // both groups do not fit on one line
+		fmt.Fprintf(&b, " %s\n %s\n\n", count, dots)
+	} else {
+		fmt.Fprintf(&b, " %s   %s\n\n", count, dots)
+	}
 	if m.tab != 0 {
 		size := 12
 		if m.h > 0 && m.h-26 > 5 {
@@ -800,8 +811,8 @@ func (m tuiModel) resultView() string {
 		}
 		body, n := m.tabBody(size)
 		b.WriteString(m.tabBar() + "\n" + body + m.rule() + "\n")
-		fmt.Fprintf(&b, "%s\n", faint.Render(fmt.Sprintf(" %d/%d · informes %s", min(m.cursor+1, n), n, m.path)))
-		return b.String() + keys("↑↓", "mover", "tab", "cambiar vista", "1 2 3", "ir a", "n", "nuevo", "q", "salir")
+		b.WriteString(fitLine(fmt.Sprintf("%d/%d · informes %s", min(m.cursor+1, n), n, m.path), m.width()) + "\n")
+		return b.String() + keysFit(m.width(), "↑↓", "mover", "tab", "cambiar vista", "1 2 3", "ir a", "n", "nuevo", "q", "salir")
 	}
 	rows := m.rows()
 	b.WriteString(m.tabBar() + "\n")
@@ -821,9 +832,52 @@ func (m tuiModel) resultView() string {
 	start := min(max(m.cursor-size/2, 0), max(len(rows)-size, 0))
 	end := min(start+size, len(rows))
 	end = min(end, start+m.cascadeRows(size))
-	nameW := min(max(m.width()-70, 28), 48)
-	detailW := max(m.width()-nameW-45, 10)
-	b.WriteString(hdr.Render(fmt.Sprintf("  %-*s %-15s %-5s %-11s %-6s %s", nameW, "Subdominio", "IP", "HTTP", "Estado", "Riesgo", "Título · puertos")) + "\n")
+	// Columns drop by priority when the terminal is narrow: title, IP, state and risk go before name and HTTP.
+	W := m.width()
+	showDetail, showIP, showState, showRisk := true, true, true, true
+	used := func() int { // fixed cost of the visible columns besides the name and the title
+		n := 2 + 1 + 5 // cursor+gap, gap, HTTP
+		for _, c := range []struct {
+			on   bool
+			cost int
+		}{{showIP, 16}, {showState, 12}, {showRisk, 7}, {showDetail, 1}} {
+			if c.on {
+				n += c.cost
+			}
+		}
+		return n
+	}
+	const minName, minDetail = 16, 10
+	for _, f := range []*bool{&showDetail, &showRisk, &showState, &showIP} {
+		need := minName
+		if showDetail {
+			need += minDetail
+		}
+		if W-used() >= need {
+			break
+		}
+		*f = false
+	}
+	nameW := min(max(W-used(), 8), 48)
+	if showDetail {
+		nameW = min(min(max(W-70, 28), 48), W-used()-minDetail)
+	}
+	detailW := max(W-nameW-used()-1, 1)
+	hcols := []string{fmt.Sprintf("%-*s", nameW, "Subdominio")}
+	if showIP {
+		hcols = append(hcols, fmt.Sprintf("%-15s", "IP"))
+	}
+	hcols = append(hcols, fmt.Sprintf("%-5s", "HTTP"))
+	if showState {
+		hcols = append(hcols, fmt.Sprintf("%-11s", "Estado"))
+	}
+	if showRisk {
+		hcols = append(hcols, fmt.Sprintf("%-6s", "Riesgo"))
+	}
+	if showDetail {
+		hcols = append(hcols, truncate("Título · puertos", detailW))
+	}
+	b.WriteString(hdr.Render("  "+strings.Join(hcols, " ")) + "\n")
 	for i := start; i < end; i++ {
 		a := rows[i]
 		sel := i == m.cursor
@@ -867,8 +921,21 @@ func (m tuiModel) resultView() string {
 				riskC = cMuted
 			}
 		}
-		b.WriteString(cur + g + seg(nameC, sel, nameW, a.Name) + g + seg(cMuted, false, 15, firstIP(a)) + g + seg(codeC, true, 5, codeS) + g +
-			seg(colors[a.Status], false, 11, "● "+shortState[a.Status]) + g + seg(riskC, true, 6, riskS) + g + seg(cFaint, false, detailW, detail) + "\n")
+		line := cur + g + seg(nameC, sel, nameW, a.Name)
+		if showIP {
+			line += g + seg(cMuted, false, 15, firstIP(a))
+		}
+		line += g + seg(codeC, true, 5, codeS)
+		if showState {
+			line += g + seg(colors[a.Status], false, 11, "● "+shortState[a.Status])
+		}
+		if showRisk {
+			line += g + seg(riskC, true, 6, riskS)
+		}
+		if showDetail {
+			line += g + seg(cFaint, false, detailW, detail)
+		}
+		b.WriteString(line + "\n")
 	}
 	if len(rows) == 0 {
 		b.WriteString(faint.Render("  sin activos para este filtro") + "\n")
@@ -884,12 +951,12 @@ func (m tuiModel) resultView() string {
 		}
 	}
 	state := map[bool]string{true: "visibles", false: "ocultos"}[m.unresolved]
-	fmt.Fprintf(&b, "%s\n", faint.Render(fmt.Sprintf(" %d/%d · filtro %s · orden %s · %d sin resolver %s · informes %s",
-		min(m.cursor+1, len(rows)), len(rows), filterNames[m.filter], sortNames[m.sortBy], offscreen, state, m.path)))
-	for _, l := range r.Limitations[:min(len(r.Limitations), 2)] {
-		b.WriteString(" " + tag("!") + " " + faint.Render(truncate(l, m.width()-8)) + "\n")
+	b.WriteString(fitLine(fmt.Sprintf("%d/%d · filtro %s · orden %s · %d sin resolver %s · informes %s",
+		min(m.cursor+1, len(rows)), len(rows), filterNames[m.filter], sortNames[m.sortBy], offscreen, state, m.path), m.width()) + "\n")
+	for _, l := range limitationLines(r.Limitations, m.width()) {
+		b.WriteString(l + "\n")
 	}
-	b.WriteString(keys("↑↓", "mover", "tab", "vista", "enter", "detalle", "/", "buscar", "f", "filtro", "s", "orden", "u", "sin resolver", "n", "nuevo", "q", "salir"))
+	b.WriteString(keysFit(m.width(), "↑↓", "mover", "tab", "vista", "enter", "detalle", "/", "buscar", "f", "filtro", "s", "orden", "u", "sin resolver", "n", "nuevo", "q", "salir"))
 	return b.String()
 }
 
@@ -968,12 +1035,20 @@ func webTitle(a recon.Asset) string {
 
 func truncate(s string, n int) string {
 	if r := []rune(s); len(r) > n {
+		if n < 1 {
+			return ""
+		}
 		return string(r[:n-1]) + "…"
 	}
 	return s
 }
 
 func runTUI(c Config, analyst string) error {
+	if servers, err := recon.ParseDNSServers(c.DNS); err != nil {
+		return err
+	} else {
+		recon.SetDNSServers(servers) // reverse lookups of typed IPs honor the configured resolvers too
+	}
 	m := newTUI(c, analyst)
 	m.motion = motionAllowed()
 	if m.motion {

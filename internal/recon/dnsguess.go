@@ -54,7 +54,8 @@ func (p DNSGuess) Find(ctx context.Context, domain string) ([]Finding, error) {
 		qps = 0
 	}
 	var failed, tried atomic.Int64
-	forEach(ctx, len(labels), 50, qps, func(ctx context.Context, i int) {
+	pc := newPacer()
+	forEachPaced(ctx, len(labels), 50, qps, pc, func(ctx context.Context, i int) {
 		name := labels[i] + "." + domain
 		if normalized, err := NormalizeAsset(name, domain); err != nil || normalized != name {
 			return
@@ -62,6 +63,7 @@ func (p DNSGuess) Find(ctx context.Context, domain string) ([]Finding, error) {
 		qctx, done := context.WithTimeout(ctx, 2*time.Second)
 		ips, err := resolver.LookupIP(qctx, name)
 		done()
+		pc.observe(ctx, err)
 		if ctx.Err() == nil {
 			tried.Add(1)
 			if err != nil && !isNotFound(err) {

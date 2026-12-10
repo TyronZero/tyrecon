@@ -26,6 +26,11 @@ func fetchBody(ctx context.Context, client *http.Client, host, rawURL string, ma
 func fetchBodyH(ctx context.Context, client *http.Client, host, rawURL string, max int64, headers map[string]string) ([]byte, error) {
 	if client == nil {
 		client = &http.Client{}
+		if dnsServersOverride() != nil { // source hosts are resolved by the user's resolvers too
+			tr := http.DefaultTransport.(*http.Transport).Clone()
+			tr.DialContext = (&net.Dialer{Timeout: 30 * time.Second, Resolver: stdResolver()}).DialContext
+			client.Transport = tr
+		}
 	}
 	c := *client
 	if c.Timeout == 0 {
@@ -159,7 +164,7 @@ func (DNSRecords) Name() string { return "Registros DNS (MX, NS, SPF)" }
 func (p DNSRecords) Find(ctx context.Context, domain string) ([]Finding, error) {
 	res := p.Resolver
 	if res == nil {
-		res = net.DefaultResolver
+		res = stdResolver()
 	}
 	var out []Finding
 	var errs []error
@@ -224,7 +229,7 @@ func apexNXDOMAIN(ctx context.Context, domain string) (bool, error) {
 	sys := systemServers()
 	var pub []string
 	for _, s := range publicBackups {
-		if !slices.Contains(sys, s) {
+		if dnsServersOverride() == nil && !slices.Contains(sys, s) {
 			pub = append(pub, s)
 		}
 	}

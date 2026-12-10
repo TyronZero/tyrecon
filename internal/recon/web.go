@@ -29,7 +29,19 @@ var cgnat = netip.MustParsePrefix("100.64.0.0/10")
 // check sees the real destination.
 // shortcut: 6to4/NAT64 prefixes are not unwrapped, add if such targets matter.
 func publicOnlyClient() *http.Client {
-	dialer := &net.Dialer{Timeout: 10 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
+	dialer := publicOnlyDialer()
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.Proxy = nil
+	// The fingerprint must work on hosts with bad certificates; trust is judged in fetchWeb.
+	tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec
+	tr.DialContext = dialer.DialContext
+	return &http.Client{Transport: tr}
+}
+
+// publicOnlyDialer resolves names with the scan's resolvers (--dns, else Go's default: unchanged)
+// and refuses non-public addresses at connect time.
+func publicOnlyDialer() *net.Dialer {
+	return &net.Dialer{Timeout: 10 * time.Second, Resolver: stdResolver(), Control: func(_, address string, _ syscall.RawConn) error {
 		host, _, err := net.SplitHostPort(address)
 		if err != nil {
 			return err
@@ -40,12 +52,6 @@ func publicOnlyClient() *http.Client {
 		}
 		return nil
 	}}
-	tr := http.DefaultTransport.(*http.Transport).Clone()
-	tr.Proxy = nil
-	// The fingerprint must work on hosts with bad certificates; trust is judged in fetchWeb.
-	tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec
-	tr.DialContext = dialer.DialContext
-	return &http.Client{Transport: tr}
 }
 
 func IsPublicIP(ip netip.Addr) bool {
@@ -161,7 +167,7 @@ func fetchWeb(ctx context.Context, client *http.Client, ep webEndpoint, host, sc
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		check.Error = err.Error()
+		check.Error, check.netErr = err.Error(), err
 		return check
 	}
 	defer resp.Body.Close()
@@ -326,27 +332,40 @@ func validateWeb(ctx context.Context, r *Result, client *http.Client, workers, q
 		results[i] = make([]WebCheck, len(schemes))
 	}
 	var mu sync.Mutex
-	var done, failed int
-	forEach(ctx, len(targets)*len(schemes), workers, qps, func(ctx context.Context, n int) {
+	var done int
+	total := len(targets) * len(schemes)
+	incomplete := netGateFrom(ctx).forEach(ctx, total, workers, qps, func(ctx context.Context, n int) error {
 		ti, ei := n/len(schemes), n%len(schemes)
 		name := r.Assets[targets[ti]].Name
 		check := fetchWeb(ctx, &safeClient, schemes[ei], name, r.Domain)
 		mu.Lock()
 		results[ti][ei] = check
 		done++
-		d := done
-		if check.Error != "" && schemes[ei].isDefault() { // alternate ports are expected to be closed
-			failed++
-		}
+		d := min(done, total) // a retried operation is counted again
 		mu.Unlock()
 		if progress != nil {
 			note := ""
 			if check.Error == "" {
 				note = fmt.Sprintf("%s:%d → %d %s", name, check.Port, check.StatusCode, check.Title)
 			}
-			progress(d, len(targets)*len(schemes), strings.TrimSpace(note))
+			progress(d, total, strings.TrimSpace(note))
 		}
+		return check.netErr
 	})
+	// Unchecked for lack of connection is not "no web service": say so on the check itself.
+	for _, n := range incomplete {
+		ti, ei := n/len(schemes), n%len(schemes)
+		results[ti][ei] = WebCheck{Scheme: schemes[ei].scheme, Port: schemes[ei].port, Error: "no comprobado: se perdió la conexión", netErr: results[ti][ei].netErr}
+	}
+	netGateFrom(ctx).tally("web", len(incomplete), total)
+	failed := 0
+	for ti := range results {
+		for ei, c := range results[ti] {
+			if c.Error != "" && schemes[ei].isDefault() && !strings.HasPrefix(c.Error, "no comprobado:") { // alternate ports are expected to be closed
+				failed++
+			}
+		}
+	}
 	for ti, idx := range targets {
 		a := &r.Assets[idx]
 		if ctx.Err() != nil && results[ti][0].Scheme == "" {

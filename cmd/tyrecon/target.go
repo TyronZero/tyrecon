@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"net"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -56,7 +55,7 @@ func domainFromIP(ip netip.Addr, ptr func(context.Context, string) ([]string, er
 }
 
 func systemPTR(ctx context.Context, ip string) ([]string, error) {
-	return net.DefaultResolver.LookupAddr(ctx, ip)
+	return recon.StdResolver().LookupAddr(ctx, ip)
 }
 
 // targetPreview says what a target would become, without touching the network, so the console
