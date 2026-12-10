@@ -24,7 +24,7 @@ sbom = {
     "specVersion": "1.5",
     "serialNumber": "urn:uuid:" + str(uuid.uuid4()),
     "version": 1,
-    "metadata": {"component": {"type": "application", "name": "tyrecon", "version": "0.1.1", "author": "TyZero", "licenses": [{"license": {"id": "AGPL-3.0-only"}}]}},
+    "metadata": {"component": {"type": "application", "name": "tyrecon", "version": "0.2.0", "author": "TyZero", "licenses": [{"license": {"id": "AGPL-3.0-only"}}]}},
     "components": components,
 }
 with open(sys.argv[2], "w", encoding="utf-8") as stream:

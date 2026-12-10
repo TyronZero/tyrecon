@@ -13,7 +13,7 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
-VERSION = '0.1.1'
+VERSION = '0.2.0'
 TARGETS = ('linux/amd64', 'linux/arm64', 'darwin/amd64', 'darwin/arm64', 'windows/amd64', 'windows/arm64')
 TOP = ('README.md', 'README.es.md', 'LICENSE', 'DISCLAIMER.md')  # what the user sees first
 INFO = ('NOTICE', 'AUTHORS.md', 'THIRD_PARTY_NOTICES.md', 'TRADEMARK.md', 'CHANGELOG.md')  # kept in info/

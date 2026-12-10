@@ -8,7 +8,7 @@ The existing `bash scripts/package-linux.sh dist` remains available for Linux AM
 
 The first [GitHub pre-release, v0.1.0](https://github.com/TyronZero/tyrecon/releases/tag/v0.1.0), was published on 2026-12-08. Its tagged [Prepare verified packages run](https://github.com/TyronZero/tyrecon/actions/runs/47991576463) passed native package tests on Linux, macOS and Windows, built six archives from commit `df643cce0204af9ee633ff068c0a7e30740dc1ab`, checked their SHA-256 hashes and attested all six. The published asset hashes were compared with the verified workflow artifact. ARM64 archives have only been cross-compiled and are not claimed as natively tested.
 
-Version v0.1.1 contains the HTTPS diagnostic change, the Spanish and English interface and the responsive report. Its packages come from the `v0.1.1` tag and its tagged workflow; the published v0.1.0 archives remain unchanged.
+Version v0.2.0 contains the HTTPS diagnostic change, the Spanish and English interface and the responsive report. Its packages come from the `v0.2.0` tag and its tagged workflow; the published v0.1.0 archives remain unchanged.
 
 Consumers must verify the downloaded archive with `gh attestation verify ARCHIVE --repo TyronZero/tyrecon --signer-workflow TyronZero/tyrecon/.github/workflows/release.yml --source-ref refs/tags/vVERSION` before extraction. A checksum shipped with the same archive checks integrity but not origin. The installers do not explicitly remove macOS quarantine or Windows download marks. Native macOS Developer ID signing and notarization, Windows code signing, `.deb` packaging, AUR, Homebrew, Scoop and WinGet are evaluation items. `go install github.com/TyronZero/tyrecon/cmd/tyrecon@latest` has not been validated and should not be recommended yet.
 
