@@ -80,7 +80,8 @@ func TestScanAddsInScopeCertificateNamesOnceAndIgnoresOutOfScope(t *testing.T) {
 		calls[req.URL.Hostname()]++
 		resp := htmlResp(req, 200, "ok", "x")
 		if req.URL.Scheme == "https" {
-			resp.TLS = &tls.ConnectionState{Version: tls.VersionTLS13, PeerCertificates: []*x509.Certificate{{DNSNames: []string{"www.example.com", "hidden.example.com", "*.example.com", "evil.other.test", "dnsfail.example.com"}}}}
+			cert := &x509.Certificate{DNSNames: []string{"www.example.com", "hidden.example.com", "*.example.com", "evil.other.test", "dnsfail.example.com"}}
+			resp.TLS = &tls.ConnectionState{Version: tls.VersionTLS13, PeerCertificates: []*x509.Certificate{cert}, VerifiedChains: [][]*x509.Certificate{{cert}}}
 		}
 		return resp, nil
 	})}
@@ -102,6 +103,22 @@ func TestScanAddsInScopeCertificateNamesOnceAndIgnoresOutOfScope(t *testing.T) {
 	}
 	if calls["hidden.example.com"] != 2 { // https and http, one round only
 		t.Fatalf("calls=%v", calls)
+	}
+}
+
+func TestExpandLabelsNamesFromUnverifiedTLS(t *testing.T) {
+	r := Result{Domain: "example.com", Assets: []Asset{{Name: "origin.example.com", Status: "candidato", Web: []WebCheck{{Scheme: "https", Port: 443, CertError: "unknown authority", CertSANs: []string{"san.example.com"}, Hosts: []string{"page.example.com"}}}}}}
+	res := mapResolver{"san.example.com": {net.ParseIP("192.0.2.1")}, "page.example.com": {net.ParseIP("192.0.2.2")}}
+	client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, http.ErrNotSupported })}
+	expandAll(context.Background(), &r, Plan{HTTP: client}, res, Limits{DNSWorkers: 2, WebWorkers: 2}, func(Event) {})
+	sources := map[string]string{}
+	for _, a := range r.Assets {
+		if len(a.Sources) > 0 {
+			sources[a.Name] = a.Sources[0]
+		}
+	}
+	if sources["san.example.com"] != "tls-san-no-verificado" || sources["page.example.com"] != "web-enlace-no-verificado" {
+		t.Fatalf("sources=%v", sources)
 	}
 }
 

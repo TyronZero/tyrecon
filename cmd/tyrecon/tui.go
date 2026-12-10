@@ -1030,6 +1030,9 @@ func (m tuiModel) detailView() string {
 		if w.CertIssuer != "" {
 			fmt.Fprintf(&b, " %s\n", faint.Render(fmt.Sprintf(i18n.T("             cert %s hasta %s %s"), w.CertIssuer, w.CertNotAfter.Format("2006-01-02"), w.TLSVersion)))
 		}
+		if w.CertError != "" {
+			fmt.Fprintf(&b, " %s\n", faint.Render("             certificado no verificado: "+truncate(w.CertError, 65)))
+		}
 	}
 	for _, w := range a.Web {
 		if len(w.CertSANs) > 0 {

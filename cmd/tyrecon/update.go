@@ -24,8 +24,8 @@ import (
 	"time"
 )
 
-// Manual update. There is no server to ask: the user receives a package (tyrecon_X.Y.Z_os_arch)
-// and gives its SHA-256 from a channel independent of the download. The command verifies it,
+// Manual update. There is no update server. The package is authenticated by a release
+// attestation or a SHA-256 received independently of the download. The command then
 // checks that it is for this system and newer, runs the new binary once, keeps the old one as
 // `tyrecon.old` and swaps atomically. Configuration and history live elsewhere and are not touched.
 const (
@@ -46,6 +46,8 @@ type updateOpts struct {
 	DryRun, Force              bool
 	// Smoke runs the new binary and returns its `version` output. It is injectable for tests.
 	Smoke func(binary string) (string, error)
+	// Provenance verifies the release attestation. It is injectable for controlled tests.
+	Provenance func(archive string) error
 }
 
 type updateResult struct {
@@ -88,9 +90,38 @@ func fileSHA256(p string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// expectedHash takes the hash the user trusts: --sha256, or the line of the file given with --checksums.
-// A file found next to the archive is never assumed: whoever can replace the package can replace it too,
-// and the package is executed (smoke test) before the user could compare anything.
+// snapshotArchive keeps verification and extraction on the same private bytes.
+func snapshotArchive(archive string) (string, func(), error) {
+	dir, err := os.MkdirTemp("", "tyrecon-package-*")
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(dir) }
+	src, err := os.Open(archive)
+	if err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	defer src.Close()
+	copyPath := filepath.Join(dir, filepath.Base(archive))
+	dst, err := os.OpenFile(copyPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	_, err = io.Copy(dst, src)
+	if closeErr := dst.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	return copyPath, cleanup, nil
+}
+
+// expectedHash returns an independently supplied hash or an optional integrity checksum.
+// A checksums file alone never authenticates a package.
 func expectedHash(o updateOpts) (string, error) {
 	if o.SHA256 != "" {
 		if !hexRE.MatchString(o.SHA256) {
@@ -98,12 +129,13 @@ func expectedHash(o updateOpts) (string, error) {
 		}
 		return strings.ToLower(o.SHA256), nil
 	}
-	if o.Checksums == "" {
-		return "", errors.New(i18n.T("indique --sha256 con el hash recibido por otro canal, o --checksums con el archivo de checksums"))
+	sums := o.Checksums
+	if sums == "" {
+		return "", nil
 	}
 	f, err := os.Open(o.Checksums)
 	if err != nil {
-		return "", errors.New(i18n.T("indique --sha256 con el hash recibido por otro canal, o --checksums con el archivo de checksums"))
+		return "", err
 	}
 	defer f.Close()
 	name := filepath.Base(o.Archive)
@@ -115,6 +147,27 @@ func expectedHash(o updateOpts) (string, error) {
 		}
 	}
 	return "", fmt.Errorf(i18n.T("el archivo de checksums no tiene una línea para %s"), name)
+}
+
+// verifyAttestation pins both the repository and the release workflow identity.
+// The version in the archive name pins the expected tag as well.
+func verifyAttestation(archive string) error {
+	name := filepath.Base(archive)
+	stem := strings.TrimSuffix(strings.TrimSuffix(name, ".tar.gz"), ".zip")
+	if !stemRE.MatchString(stem) {
+		return errors.New(i18n.T("nombre de paquete no reconocido para verificar su origen"))
+	}
+	version := strings.Split(stem, "_")[1]
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "gh", "attestation", "verify", archive,
+		"--repo", "TyronZero/tyrecon",
+		"--signer-workflow", "TyronZero/tyrecon/.github/workflows/release.yml",
+		"--source-ref", "refs/tags/v"+version)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("no se pudo verificar la atestación de origen: %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 type packageFiles struct {
@@ -255,23 +308,36 @@ func runUpdate(o updateOpts) (updateResult, error) {
 	if o.Smoke == nil {
 		o.Smoke = defaultSmoke
 	}
+	if o.Provenance == nil {
+		o.Provenance = verifyAttestation
+	}
 	cur, ok := parseSemver(o.Current)
 	if !ok {
 		return res, errors.New(i18n.T("versión actual no reconocida"))
 	}
+	archive, cleanup, err := snapshotArchive(o.Archive)
+	if err != nil {
+		return res, err
+	}
+	defer cleanup()
 	want, err := expectedHash(o)
 	if err != nil {
 		return res, err
 	}
-	got, err := fileSHA256(o.Archive)
+	got, err := fileSHA256(archive)
 	if err != nil {
 		return res, err
 	}
 	res.Hash = got
-	if got != want {
-		return res, fmt.Errorf(i18n.T("el SHA-256 del paquete no coincide: esperado %s, calculado %s"), want, got)
+	if want != "" && got != want {
+		return res, fmt.Errorf("el SHA-256 del paquete no coincide: esperado %s, calculado %s", want, got)
 	}
-	pkg, err := readPackage(o.Archive)
+	if o.SHA256 == "" {
+		if err := o.Provenance(archive); err != nil {
+			return res, err
+		}
+	}
+	pkg, err := readPackage(archive)
 	if err != nil {
 		return res, err
 	}

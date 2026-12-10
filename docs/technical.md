@@ -11,7 +11,7 @@ tyrecon scan example.com --profile inventory --inventory fixtures/inventory-exam
 tyrecon history example.com     # earlier scans of a domain
 tyrecon report SCAN_ID          # rebuild the reports of a stored scan, offline
 tyrecon compare FIRST_ID SECOND_ID
-tyrecon update PACKAGE --sha256 HASH
+tyrecon update PACKAGE           # verifies release provenance with gh
 tyrecon version | doctor | config show
 ```
 
@@ -121,7 +121,7 @@ Start: `Enter` launch, `Esc` quit. Results: `Tab` or `1` `2` `3` switch view (as
 
 ## Updating
 
-There is no update server. `tyrecon update PACKAGE --sha256 HASH` checks the hash you obtained through another channel, that the package matches this system and is newer, that the binary inside matches its declared checksum and that it runs; then it swaps the binary, keeping the old one as `tyrecon.old`. `--dry-run` verifies only, `--rollback` swaps back (twice undoes it), `--force` allows the same or an older version. A checksums file is only read when named with `--checksums` (it is never assumed next to the package, because the package is executed as a smoke test before you could compare anything); it protects against a damaged download, not against a replaced package.
+There is no update server. By default, `tyrecon update PACKAGE` uses `gh attestation verify` to check the package against `TyronZero/tyrecon`, `.github/workflows/release.yml`, and the version tag derived from the package name. The attestation must verify before the new binary is read or run. The command then checks platform, version and the binary checksum inside the package, runs the new binary once, and swaps it in while keeping `tyrecon.old`. `--dry-run` verifies only; `--rollback` swaps back; `--force` allows an older or equal version but does not bypass provenance verification. `--sha256 HASH` is an offline alternative only when the expected hash came through an independent trusted channel. `--checksums FILE` is an additional integrity check, never proof of origin by itself.
 
 ## Windows
 

@@ -10,10 +10,6 @@ $dest = Join-Path $env:LOCALAPPDATA 'tyrecon'
   -Checksums (Join-Path $here 'info\binary-checksums.sha256') `
   -Destination $dest
 
-# Files from a downloaded zip carry a "downloaded from the internet" mark that makes Windows warn on
-# every start. The checksum above was just verified and the user chose to install, so clear it.
-Unblock-File -LiteralPath (Join-Path $dest 'tyrecon.exe')
-
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 if ($null -eq $userPath) { $userPath = '' }
 if (($userPath -split ';') -notcontains $dest) {

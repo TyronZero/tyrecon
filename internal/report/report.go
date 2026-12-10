@@ -369,6 +369,9 @@ func webSummary(checks []recon.WebCheck) string {
 		if check.CertIssuer != "" {
 			item += i18n.T(" emisor ") + check.CertIssuer
 		}
+		if check.CertError != "" {
+			item += " certificado no verificado: " + check.CertError
+		}
 		if check.Error != "" {
 			item += i18n.T(" error: ") + check.Error
 		}

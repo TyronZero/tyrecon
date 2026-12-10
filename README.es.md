@@ -27,8 +27,13 @@ Necesitas el paquete de tu sistema. Su nombre dice cuál es:
 | Mac con chip Intel | `tyrecon_…_darwin_amd64.tar.gz` |
 | Windows (la mayoría de PC) | `tyrecon_…_windows_amd64.zip` |
 
-Consíguelo en la página de descargas del proyecto, o por el canal por el que te lo compartió el autor. Si el autor te dio una **huella (SHA-256)** del paquete, compárala antes de seguir: es la forma de saber que nadie lo alteró.
-En Linux: `sha256sum archivo`. En Mac: `shasum -a 256 archivo`. En Windows (PowerShell): `Get-FileHash archivo`.
+Descarga el paquete desde la publicación oficial. **Antes de extraerlo o ejecutarlo**, verifica su origen con [GitHub CLI](https://cli.github.com/) (`gh`):
+
+```sh
+gh attestation verify ARCHIVO --repo TyronZero/tyrecon --signer-workflow TyronZero/tyrecon/.github/workflows/release.yml --source-ref refs/tags/vVERSION
+```
+
+Sustituye `ARCHIVO` por el nombre exacto del `.tar.gz` o `.zip` y `VERSION` por la versión de la publicación, por ejemplo `0.2.0`. Si la verificación falla o no hay atestación, no instales el paquete. El archivo `checksums.sha256` ayuda a detectar descargas dañadas, pero, si llega junto al paquete, no demuestra quién lo publicó. Las versiones anteriores a este proceso no tienen atestación: compílalas desde el código o verifica una huella recibida por un canal independiente.
 
 ### Linux
 
@@ -55,7 +60,7 @@ cd tyrecon_*_darwin_*
 ./install.sh
 ```
 
-El instalador quita la marca de «descargado de internet». Si macOS aun así dice que no puede verificar al desarrollador, haz clic derecho sobre el programa y elige **Abrir**.
+macOS todavía puede advertir que el programa no tiene firma Developer ID y notarización. El instalador ya no desactiva explícitamente la protección de descarga. Si el sistema impide abrirlo, espera una versión firmada para macOS.
 
 ### Windows
 
@@ -68,7 +73,7 @@ El instalador quita la marca de «descargado de internet». Si macOS aun así di
    (Esa opción solo permite ejecutar este instalador una vez; Windows bloquea los scripts por defecto.)
 4. Cierra la ventana, abre **PowerShell o cmd** de nuevo y escribe: `tyrecon version`
 
-Si Windows muestra «Windows protegió su PC», pulsa **Más información** y luego **Ejecutar de todas formas**. Aparece porque el programa aún no tiene firma de pago; por eso conviene comparar la huella.
+Windows puede mostrar «Windows protegió su PC» porque el ejecutable aún no tiene firma de código. El instalador ya no desactiva explícitamente la protección de descarga. Si el sistema impide abrirlo, espera una versión firmada para Windows.
 Si no quieres instalar nada, también puedes ejecutarlo directamente desde la carpeta: `.\tyrecon.exe`
 
 ### Compilarlo tú mismo
@@ -129,14 +134,14 @@ El **estado del escaneo** puede ser *completo*, *completo con avisos*, *parcial*
 
 ## Actualizar
 
-No hay servidor de actualizaciones: la actualización es manual y verificada.
+No hay servidor de actualizaciones. Para una versión nueva con atestación, instala [GitHub CLI](https://cli.github.com/) y descarga el paquete de la publicación oficial.
 
-1. Consigue el paquete nuevo y su huella (SHA-256) **por un canal distinto al de la descarga**, por ejemplo un mensaje directo del autor.
-2. Ejecuta:
-   ```sh
-   tyrecon update tyrecon_VERSION_sistema.tar.gz --sha256 LA_HUELLA
-   ```
-   (En Windows, el archivo es el `.zip`.)
+Ejecuta:
+
+```sh
+tyrecon update tyrecon_VERSION_sistema_arquitectura.tar.gz
+```
+En Windows, usa el `.zip`. El comando verifica la atestación del repositorio, el flujo de publicación y la etiqueta de versión antes de ejecutar el binario nuevo. Si no puede verificarla, no actualiza. Para un paquete sin atestación y una huella obtenida **por un canal independiente de la descarga**, puedes usar `--sha256 LA_HUELLA`; una huella publicada junto al mismo paquete no sirve para confirmar su origen.
 
 Guarda la versión anterior; para volver atrás: `tyrecon update --rollback`. Tu historial y configuración no se tocan.
 

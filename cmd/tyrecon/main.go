@@ -131,7 +131,7 @@ func command() *cobra.Command {
 	}})
 	var upSHA, upSums string
 	var upDry, upForce, upRollback bool
-	update := &cobra.Command{Use: "update [PAQUETE]", Args: cobra.MaximumNArgs(1), Short: i18n.T("Actualiza desde un paquete descargado, verificando su SHA-256"), Long: i18n.T("Instala una versión nueva desde un paquete tyrecon_X.Y.Z_sistema_arquitectura (.tar.gz o .zip).\nExige el SHA-256 del paquete recibido por un canal distinto de la descarga (--sha256) o un archivo de checksums (--checksums).\nGuarda la versión anterior como tyrecon.old; --rollback la restaura. La configuración y el historial no se tocan."), RunE: func(cmd *cobra.Command, args []string) error {
+	update := &cobra.Command{Use: "update [PAQUETE]", Args: cobra.MaximumNArgs(1), Short: i18n.T("Actualiza desde un paquete cuya procedencia se verifica"), Long: i18n.T("Instala una versión nueva desde un paquete tyrecon_X.Y.Z_sistema_arquitectura (.tar.gz o .zip).\nPor defecto verifica con GitHub CLI (gh) la atestación del paquete, su repositorio, el flujo de publicación y la etiqueta de versión. Para uso sin conexión, --sha256 acepta una huella recibida por un canal independiente. --checksums solo comprueba integridad y no sustituye la atestación.\nGuarda la versión anterior como tyrecon.old; --rollback la restaura. La configuración y el historial no se tocan."), RunE: func(cmd *cobra.Command, args []string) error {
 		target, err := installedTarget()
 		if err != nil {
 			return err
@@ -144,7 +144,7 @@ func command() *cobra.Command {
 			return nil
 		}
 		if len(args) == 0 {
-			return errors.New(i18n.T("indique el paquete a instalar, por ejemplo: tyrecon update tyrecon_0.2.0_linux_amd64.tar.gz --sha256 HASH"))
+			return errors.New(i18n.T("indique el paquete a instalar, por ejemplo: tyrecon update tyrecon_0.2.0_linux_amd64.tar.gz"))
 		}
 		res, err := runUpdate(updateOptsDefaults(updateOpts{Archive: args[0], SHA256: upSHA, Checksums: upSums, Current: recon.Version, DryRun: upDry, Force: upForce}, target))
 		if err != nil {
@@ -152,7 +152,7 @@ func command() *cobra.Command {
 		}
 		fmt.Printf(i18n.T("SHA-256 del paquete: %s\n"), res.Hash)
 		if upSHA == "" {
-			fmt.Println(i18n.T("Compárelo con el hash que le dio el autor por otro canal: un checksums.sha256 descargado junto al paquete solo detecta descargas dañadas."))
+			fmt.Println(i18n.T("Origen verificado mediante atestación del flujo de publicación de tyrecon."))
 		}
 		if upDry {
 			fmt.Printf(i18n.T("Simulación: se actualizaría de %s a %s sin cambiar nada.\n"), res.From, res.To)
@@ -161,11 +161,11 @@ func command() *cobra.Command {
 		fmt.Printf(i18n.T("Actualizado de %s a %s. Copia anterior: %s (use `tyrecon update --rollback` para volver).\n"), res.From, res.To, res.Backup)
 		return nil
 	}}
-	update.Flags().StringVar(&upSHA, "sha256", "", i18n.T("SHA-256 esperado del paquete (recibido por otro canal)"))
-	update.Flags().StringVar(&upSums, "checksums", "", i18n.T("Archivo checksums.sha256 con la línea del paquete"))
-	update.Flags().BoolVar(&upDry, "dry-run", false, i18n.T("Verifica todo y muestra qué haría, sin cambiar nada"))
-	update.Flags().BoolVar(&upForce, "force", false, i18n.T("Permite reinstalar la misma versión o una anterior"))
-	update.Flags().BoolVar(&upRollback, "rollback", false, i18n.T("Restaura la copia anterior (tyrecon.old)"))
+	update.Flags().StringVar(&upSHA, "sha256", "", "SHA-256 esperado del paquete (recibido por otro canal)")
+	update.Flags().StringVar(&upSums, "checksums", "", i18n.T("Comprobación adicional de integridad; no demuestra el origen"))
+	update.Flags().BoolVar(&upDry, "dry-run", false, "Verifica todo y muestra qué haría, sin cambiar nada")
+	update.Flags().BoolVar(&upForce, "force", false, "Permite reinstalar la misma versión o una anterior")
+	update.Flags().BoolVar(&upRollback, "rollback", false, "Restaura la copia anterior (tyrecon.old)")
 	root.AddCommand(update)
 	root.AddCommand(&cobra.Command{Use: "config [show]", RunE: func(cmd *cobra.Command, args []string) error {
 		c, e := load()

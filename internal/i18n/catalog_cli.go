@@ -3,15 +3,14 @@ package i18n
 func init() {
 	add(map[string]string{
 		// Commands and flags
-		"Descubrimiento e inventario de subdominios autorizados":                  "Discovery and inventory of authorized subdomains",
-		"Nombre de quien ejecuta el escaneo en la interfaz":                       "Name of the person running the scan in the interface",
-		"Archivo YAML de configuración":                                           "YAML configuration file",
-		"Idioma de la interfaz e informes: es o en (por defecto, el del sistema)": "Language of the interface and reports: es or en (default: the system's)",
-		"Actualiza desde un paquete descargado, verificando su SHA-256":           "Update from a downloaded package, verifying its SHA-256",
-		"Instala una versión nueva desde un paquete tyrecon_X.Y.Z_sistema_arquitectura (.tar.gz o .zip).\nExige el SHA-256 del paquete recibido por un canal distinto de la descarga (--sha256) o un archivo de checksums (--checksums).\nGuarda la versión anterior como tyrecon.old; --rollback la restaura. La configuración y el historial no se tocan.": "Installs a new version from a tyrecon_X.Y.Z_system_architecture package (.tar.gz or .zip).\nIt requires the package SHA-256 received through a different channel than the download (--sha256), or a checksums file (--checksums).\nThe previous version is kept as tyrecon.old; --rollback restores it. Configuration and history are not touched.",
-		"Versión anterior restaurada en": "Previous version restored at",
-		"indique el paquete a instalar, por ejemplo: tyrecon update tyrecon_0.2.0_linux_amd64.tar.gz --sha256 HASH": "give the package to install, for example: tyrecon update tyrecon_0.2.0_linux_amd64.tar.gz --sha256 HASH",
-		"SHA-256 del paquete: %s\n": "Package SHA-256: %s\n",
+		"Descubrimiento e inventario de subdominios autorizados":                                      "Discovery and inventory of authorized subdomains",
+		"Nombre de quien ejecuta el escaneo en la interfaz":                                           "Name of the person running the scan in the interface",
+		"Archivo YAML de configuración":                                                               "YAML configuration file",
+		"Idioma de la interfaz e informes: es o en (por defecto, el del sistema)":                     "Language of the interface and reports: es or en (default: the system's)",
+		"Actualiza desde un paquete descargado, verificando su SHA-256":                               "Update from a downloaded package, verifying its SHA-256",
+		"Versión anterior restaurada en":                                                              "Previous version restored at",
+		"indique el paquete a instalar, por ejemplo: tyrecon update tyrecon_0.2.0_linux_amd64.tar.gz": "give the package to install, for example: tyrecon update tyrecon_0.2.0_linux_amd64.tar.gz",
+		"SHA-256 del paquete: %s\n":                                                                   "Package SHA-256: %s\n",
 		"Compárelo con el hash que le dio el autor por otro canal: un checksums.sha256 descargado junto al paquete solo detecta descargas dañadas.": "Compare it with the hash the author gave you through another channel: a checksums.sha256 downloaded with the package only detects damaged downloads.",
 		"Simulación: se actualizaría de %s a %s sin cambiar nada.\n":                                                                                "Dry run: it would update from %s to %s without changing anything.\n",
 		"Actualizado de %s a %s. Copia anterior: %s (use `tyrecon update --rollback` para volver).\n":                                               "Updated from %s to %s. Previous copy: %s (use `tyrecon update --rollback` to go back).\n",

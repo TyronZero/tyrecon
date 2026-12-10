@@ -116,9 +116,17 @@ func T(s string) string {
 
 func toEnglish(s string) string { return toEnglishDepth(s, 0) }
 
+// suffixes are notes the engine appends to any detail (so the whole sentence is not in the catalog).
+var suffixes = map[string]string{"; contenido TLS no verificado": "; unverified TLS content"}
+
 func toEnglishDepth(s string, depth int) string {
 	if en, ok := catalog[s]; ok {
 		return en
+	}
+	for es, en := range suffixes {
+		if rest, ok := strings.CutSuffix(s, es); ok && rest != "" {
+			return toEnglishDepth(rest, depth) + en
+		}
 	}
 	if depth > 2 {
 		return s

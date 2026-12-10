@@ -93,3 +93,11 @@ func verbsOf(s string) string {
 }
 
 func onceReset() sync.Once { return sync.Once{} }
+
+func TestSuffixNoteIsTranslatedAfterAnyDetail(t *testing.T) {
+	Set(EN)
+	defer Set(ES)
+	if got := T("Servicio web en el puerto 8080; contenido TLS no verificado"); got != "Web service on port 8080; unverified TLS content" {
+		t.Fatalf("got %q", got)
+	}
+}

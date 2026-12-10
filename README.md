@@ -27,8 +27,13 @@ You need the package for your system. Its name tells you which one:
 | Mac with an Intel chip | `tyrecon_…_darwin_amd64.tar.gz` |
 | Windows (most PCs) | `tyrecon_…_windows_amd64.zip` |
 
-Get it from the project's download page, or from whatever channel the author used to share it with you. If the author gave you a **fingerprint (SHA-256)** for the package, compare it before going on: it is how you know nobody altered the file.
-On Linux: `sha256sum file`. On Mac: `shasum -a 256 file`. On Windows (PowerShell): `Get-FileHash file`.
+Download the package from the official release. **Before extracting or running it**, verify its origin with [GitHub CLI](https://cli.github.com/) (`gh`):
+
+```sh
+gh attestation verify FILE --repo TyronZero/tyrecon --signer-workflow TyronZero/tyrecon/.github/workflows/release.yml --source-ref refs/tags/vVERSION
+```
+
+Replace `FILE` with the exact `.tar.gz` or `.zip` filename and `VERSION` with the release version, for example `0.2.0`. If verification fails or no attestation exists, do not install it. `checksums.sha256` detects damaged downloads, but a checksum delivered with the package does not establish who published it. Older packages have no attestation: build from source or verify a hash received through an independent channel.
 
 ### Linux
 
@@ -55,7 +60,7 @@ cd tyrecon_*_darwin_*
 ./install.sh
 ```
 
-The installer removes the "downloaded from the internet" mark. If macOS still says it cannot verify the developer, right-click the program and choose **Open**.
+macOS may still warn that the program lacks Developer ID signing and notarization. The installer no longer explicitly disables download protection. If the system blocks it, wait for a signed macOS release.
 
 ### Windows
 
@@ -68,7 +73,7 @@ The installer removes the "downloaded from the internet" mark. If macOS still sa
    (That option only lets this one installer run; Windows blocks scripts by default.)
 4. Close the window, open **PowerShell or cmd** again and type: `tyrecon version`
 
-If Windows shows "Windows protected your PC", click **More info** and then **Run anyway**. It appears because the program does not have a paid signature yet, which is why comparing the fingerprint matters.
+Windows may show "Windows protected your PC" because the executable is not yet code signed. The installer no longer explicitly disables download protection. If the system blocks it, wait for a signed Windows release.
 If you would rather not install anything, you can also run it straight from the folder: `.\tyrecon.exe`
 
 ### Build it yourself
@@ -129,14 +134,14 @@ The **scan status** can be *completo* (complete), *completo con avisos* (complet
 
 ## Update
 
-There is no update server: updating is manual and verified.
+There is no update server. For a new attested release, install [GitHub CLI](https://cli.github.com/) and download the package from the official release.
 
-1. Get the new package and its fingerprint (SHA-256) **through a different channel than the download**, for example a direct message from the author.
-2. Run:
-   ```sh
-   tyrecon update tyrecon_VERSION_system.tar.gz --sha256 THE_FINGERPRINT
-   ```
-   (On Windows the file is the `.zip`.)
+Run:
+
+```sh
+tyrecon update tyrecon_VERSION_system_architecture.tar.gz
+```
+On Windows, use the `.zip`. The command verifies the repository, release workflow and version tag attestation before running the new binary. If verification fails, it does not update. For an unattested package and a hash obtained **through a channel independent of the download**, you can use `--sha256 THE_FINGERPRINT`; a hash published next to the package does not establish its origin.
 
 It keeps the previous version; to go back: `tyrecon update --rollback`. Your history and settings are not touched.
 

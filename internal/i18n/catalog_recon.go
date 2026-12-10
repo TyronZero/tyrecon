@@ -7,6 +7,7 @@ func init() {
 		"CNAME → %s y el destino no resuelve; verifique si el recurso se puede reclamar": "CNAME → %s and the target does not resolve; check whether the resource can be claimed",
 		"CNAME colgante": "Dangling CNAME",
 		"CNAME → %s sin resolución; limpie el registro DNS":           "CNAME → %s with no resolution; clean up the DNS record",
+		"Aviso de recurso sin reclamar en %s":                         "Unclaimed-resource notice at %s",
 		"Posible takeover en %s":                                      "Possible takeover at %s",
 		"la página de %s:%d muestra el aviso de recurso sin reclamar": "the page at %s:%d shows the unclaimed-resource notice",
 		"Certificado caducado":                                        "Expired certificate", "venció el %s": "expired on %s",

@@ -22,18 +22,19 @@
 - Before a standard scan the console asks whether you are authorized to scan the domain: `s` runs the full scan, `p` runs it without TCP connections to the resolved addresses, `esc` goes back. `tyrecon scan` asks the same on a terminal; it does not ask with `--sin-puertos`, when resuming, or when the domain is listed in `authorized_domains`. Without a terminal nothing is asked. `--authorized` stays deprecated.
 
 ### Security
-- `update` no longer trusts a checksums file found next to the package. Use `--sha256` with a hash received through another channel, or name the file with `--checksums`.
+- HTTPS verifies certificates by default. When verification fails, a bounded diagnostic request keeps the fingerprint but marks the certificate and content as unverified; findings derived from that content are informational and discovered names keep their provenance.
+- `update` verifies the package's build provenance with `gh attestation verify` before it reads or runs anything from it; a checksums file shipped beside the package only checks integrity.
 - The history database is refused if it is a symbolic link and is created with private permissions.
 - CSV output neutralizes cells that start with formula characters; Markdown output escapes text coming from scanned hosts.
 
-## 0.1.0
+## 0.1.0 - preview (2026-12-08)
 
-First development version.
-
-- Go command line tool with scope validation, IDN normalization, inventory import and authorized DNS, HTTP and TLS checks.
-- Full-screen console interface with live progress, a filterable results table and a per-scan analyst name.
-- Passive discovery from crt.sh, CertSpotter, HackerTarget and urlscan.io, plus name permutations, alternate web ports and certificate names.
-- SQLite history with comparison between scans.
-- Reports in PDF, HTML, Markdown, JSON, CSV and TXT, with evidence files.
-- Linux package with checksums and SBOM, and an archive builder for six targets.
-- Licensed under the GNU AGPL-3.0.
+- Added full-screen terminal-style console interface (`recon`) with no modes, asking only for an IP, URL or domain, a live event log, an HTTP status/IP results table with filters and detail, and per-run analyst name.
+- Added permutations of discovered names and alternate web ports (8080, 8443, 8000, 8888) probed by name.
+- Added bounded concurrent engine (worker pool, rate limits, stage budgets, progress events), web fingerprint, certificate-name discovery, wildcard disambiguation by web, MX/NS/SPF names, embedded wordlist, CertSpotter, HackerTarget and paginated urlscan.
+- Hardened wildcard detection, refused non-public web targets, deduplicated evidence, stopped leaking the local inventory path, fixed PDF encoding.
+- Added Go CLI, scope validation, IDN normalization, passive crt.sh discovery, inventory import and basic authorized DNS validation.
+- Added SQLite history, comparison, evidence files and PDF, offline HTML, Markdown, JSON, CSV and TXT reports.
+- Published a GitHub pre-release with six Linux, macOS and Windows archives, SHA-256 checksums, CycloneDX SBOMs and build provenance attestations. Linux, macOS and Windows native CI jobs passed; ARM64 runtime checks remain pending.
+- Proposed GNU AGPL-3.0 for original code; added creator attribution and public documentation.
+- This preview does not declare official ARM64 support; macOS Developer ID signing and notarization and Windows code signing remain pending.

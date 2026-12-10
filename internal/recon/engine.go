@@ -206,7 +206,7 @@ func Scan(ctx context.Context, p Plan, emit func(Event)) Result {
 	phase("expansion", func() { expandAll(ctx, &r, p, res, l, send) })
 	phase("ip", func() {
 		if fresh := ipIntel(ctx, &r, p, res, l, send); len(fresh) > 0 {
-			addAndValidate(ctx, &r, p, res, l, send, "ptr", fresh)
+			addDiscovered(ctx, &r, p, res, l, send, fresh)
 		}
 	})
 	phase("cierre", func() {
@@ -369,7 +369,18 @@ func recoverIPs(ctx context.Context, r *Result, p Plan, res Resolver, l Limits, 
 	}
 	sort.Slice(r.IPInfo, func(i, j int) bool { return r.IPInfo[i].IP < r.IPInfo[j].IP })
 	if len(ptr) > 0 {
-		addAndValidate(ctx, r, p, res, l, send, "ptr", ptr)
+		addDiscovered(ctx, r, p, res, l, send, ptr)
+	}
+}
+
+// addDiscovered validates names found by the IP phase, one source at a time so each keeps its provenance.
+func addDiscovered(ctx context.Context, r *Result, p Plan, res Resolver, l Limits, send func(Event), fresh []discoveredName) {
+	bySource := map[string][]string{}
+	for _, n := range fresh {
+		bySource[n.source] = append(bySource[n.source], n.name)
+	}
+	for source, names := range bySource {
+		addAndValidate(ctx, r, p, res, l, send, source, names)
 	}
 }
 

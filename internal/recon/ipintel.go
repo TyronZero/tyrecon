@@ -148,9 +148,12 @@ type ptrLookup interface {
 	LookupAddr(context.Context, string) ([]string, error)
 }
 
+type discoveredName struct{ name, source string }
+
 // ipIntel reverse-resolves the addresses found, sweeps the /24 of each address by reverse DNS,
-// and optionally TCP-connects common ports, only on addresses that are not CDN or cloud. It returns in-scope names learned from reverse DNS.
-func ipIntel(ctx context.Context, r *Result, p Plan, res Resolver, l Limits, send func(Event)) []string {
+// and optionally TCP-connects common ports, only on addresses that are not CDN or cloud.
+// It returns in-scope names with their DNS or web provenance.
+func ipIntel(ctx context.Context, r *Result, p Plan, res Resolver, l Limits, send func(Event)) []discoveredName {
 	pl, ok := res.(ptrLookup)
 	if !ok {
 		return nil
@@ -179,12 +182,12 @@ func ipIntel(ctx context.Context, r *Result, p Plan, res Resolver, l Limits, sen
 	var mu sync.Mutex
 	done := 0
 	found := map[string]bool{}
-	var fresh []string
+	var fresh []discoveredName
 	learn := func(ptrs []string) {
 		for _, h := range ptrs {
 			if n, err := NormalizeAsset(h, r.Domain); err == nil && !found[n] {
 				found[n] = true
-				fresh = append(fresh, n)
+				fresh = append(fresh, discoveredName{n, "ptr"})
 			}
 		}
 	}
@@ -228,13 +231,16 @@ func ipIntel(ctx context.Context, r *Result, p Plan, res Resolver, l Limits, sen
 	if len(p.OwnRanges) > 0 {
 		for _, n := range fingerprintDeclared(ctx, infos, r.Domain, l) {
 			mu.Lock()
-			learn([]string{n})
+			if !found[n.name] {
+				found[n.name] = true
+				fresh = append(fresh, n)
+			}
 			mu.Unlock()
 		}
 	}
 	r.IPInfo = infos
 	sort.Slice(r.IPInfo, func(i, j int) bool { return r.IPInfo[i].IP < r.IPInfo[j].IP })
-	send(Event{Stage: "ip", Kind: "done", Done: len(ips), Total: len(ips), Msg: fmt.Sprintf("%d nombres por DNS inverso", len(fresh))})
+	send(Event{Stage: "ip", Kind: "done", Done: len(ips), Total: len(ips), Msg: fmt.Sprintf("%d nombres nuevos", len(fresh))})
 	return fresh
 }
 
@@ -488,7 +494,7 @@ var webPortSchemes = map[int]string{80: "http", 443: "https", 8080: "http", 8443
 
 // fingerprintDeclared fetches the web root by IP on open web ports of declared hosts and
 // returns in-scope names seen in their certificates and pages.
-func fingerprintDeclared(ctx context.Context, infos []IPInfo, scope string, l Limits) []string {
+func fingerprintDeclared(ctx context.Context, infos []IPInfo, scope string, l Limits) []discoveredName {
 	type task struct{ i, port int }
 	var tasks []task
 	for i, in := range infos {
@@ -514,7 +520,7 @@ func fingerprintDeclared(ctx context.Context, infos []IPInfo, scope string, l Li
 		checks[n] = WebCheck{Scheme: webPortSchemes[tasks[n].port], Port: tasks[n].port, Error: "no comprobado: se perdió la conexión", netErr: checks[n].netErr}
 	}
 	netGateFrom(ctx).tally("huellas", len(inc), len(tasks))
-	var names []string
+	var names []discoveredName
 	for n, c := range checks { // task order: the result no longer depends on which worker finished first
 		if c.Scheme == "" {
 			continue // never run (scan ended)
@@ -522,7 +528,11 @@ func fingerprintDeclared(ctx context.Context, infos []IPInfo, scope string, l Li
 		infos[tasks[n].i].Web = append(infos[tasks[n].i].Web, c)
 		for _, s := range append(append([]string{}, c.CertSANs...), c.Hosts...) {
 			if nm, err := NormalizeAsset(s, scope); err == nil && nm == s {
-				names = append(names, s)
+				source := "ip-web"
+				if c.CertError != "" {
+					source = "ip-web-no-verificado"
+				}
+				names = append(names, discoveredName{s, source})
 			}
 		}
 	}
