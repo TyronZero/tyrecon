@@ -15,7 +15,7 @@ tyrecon update PACKAGE --sha256 HASH
 tyrecon version | doctor | config show
 ```
 
-Useful `scan` flags: `--sin-puertos` (no TCP connections to resolved addresses: DNS, web and public sources only; use it when you do not own the infrastructure the names point to), `--analyst NAME`, `--company NAME`, `--rango CIDR` (repeatable), `--jsonl` (one JSON object per asset on stdout, progress on stderr), `--otx`, `--no-crtsh`, `--config FILE`, `--reanudar[=ID]`, `--espera-red DURATION` (default 60s, `0` = do not wait), `--sin-checkpoint`.
+Useful `scan` flags (`--lang es|en` works on every command): `--sin-puertos` (no TCP connections to resolved addresses: DNS, web and public sources only; use it when you do not own the infrastructure the names point to), `--analyst NAME`, `--company NAME`, `--rango CIDR` (repeatable), `--jsonl` (one JSON object per asset on stdout, progress on stderr), `--otx`, `--no-crtsh`, `--config FILE`, `--reanudar[=ID]`, `--espera-red DURATION` (default 60s, `0` = do not wait), `--sin-checkpoint`.
 
 ## Where files go
 
@@ -91,7 +91,9 @@ HTML, PDF and Markdown draw one shared view (`internal/report/view.go`), so a fa
 - The PDF cuts a name list in one cell at 60 names and any cell that would not fit a page, always pointing to `results.json`; HTML and Markdown list everything. The coverage table shows the error of a failed source in all three formats (the matching "Fuente X: error" limitation is not repeated).
 - `inventory.csv` neutralizes spreadsheet formulas: a text cell starting with `=`, `+`, `-`, `@`, tab or CR gets a leading apostrophe; plain numbers are untouched. `results.json` keeps the original text. PDF text outside Windows-1252 (emoji, CJK) is replaced by `?`.
 - IP addresses are written in canonical compressed form. The PDF tables wrap on spaces and shrink the font of a cell whose longest word does not fit, so an address is never split.
-- Fixed texts use Spanish with accents (the PDF converts text to Windows-1252). `internal/report/language_test.go` checks the rendered reports against a list of forbidden phrases and for the accented titles.
+- Fixed texts use Spanish with accents (the PDF converts text to Windows-1252). `internal/report/language_test.go` checks the rendered Spanish reports against a list of forbidden phrases and for the accented titles.
+
+**Languages.** Spanish is the canonical language of everything stored: statuses, limitations, finding titles and source names stay in Spanish in `results.json`, checkpoints and the history, so no logic and no saved scan depends on the display language. `internal/i18n` translates when text is shown: `T(text)` looks the Spanish text up in the catalog (`catalog_*.go`) and, for texts that carry numbers or names, matches the catalog's format string (`El dominio %s ya no tiene registros DNS`) and fills the captured parts into the English one, translating a captured part that is itself a known sentence. A text the catalog does not know is returned unchanged. The language is chosen once at start (`--lang`, then `language:` in the configuration, then `TYRECON_LANG`, `LC_ALL`, `LC_MESSAGES` and `LANG`, then Spanish) and can be switched in the console with `ctrl+l`. Code that compares or parses messages always uses the Spanish text and translates only where it shows it. To add or change a text, edit the catalog; `TestCatalogIsConsistent` checks that the verbs of both sides match and `TestEnglishReportHasNoSpanishText` renders a fixture in English and fails on any Spanish left. Another language is one more map in the catalog and one more case in `Parse`.
 
 ## Technical summary in reports
 

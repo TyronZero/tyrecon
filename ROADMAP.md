@@ -9,11 +9,11 @@ What exists today, and what is planned. Nothing here is a release promise.
 - Port checks on the addresses of the scanned domain, with banner verification for FTP, Telnet, MySQL, PostgreSQL, Redis, Memcached, Docker API, Elasticsearch, VNC and RDP.
 - Reports in PDF, HTML, Markdown, JSON, CSV and TXT; local history and comparison between scans.
 - Checkpoints and resumable scans.
+- English and Spanish across the tool, and a responsive HTML report.
 
 ## Planned
 
 - Banner probes for SMB, RPC, NetBIOS, Oracle, MSSQL and MongoDB. Today these ports stay "sin confirmar".
-- English and Spanish across the tool, and a responsive HTML report.
 - Signed packages for macOS and Windows, and distribution through package managers (Homebrew, Scoop, WinGet, AUR, `.deb`).
 - More passive sources and infrastructure intelligence.
 

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/TyronZero/tyrecon/internal/i18n"
 	"github.com/TyronZero/tyrecon/internal/recon"
 )
 
@@ -20,14 +21,14 @@ func techKind(w recon.WebCheck) string {
 		case strings.Contains(e, "timeout") || strings.Contains(e, "deadline"):
 			return "timeouts"
 		case strings.Contains(e, "refused"):
-			return "conexiones rechazadas"
+			return i18n.T("conexiones rechazadas")
 		case strings.Contains(e, "no such host"):
-			return "fallos de resolución"
+			return i18n.T("fallos de resolución")
 		}
-		return "otros errores de conexión"
+		return i18n.T("otros errores de conexión")
 	}
 	if cdnCode(w.StatusCode) {
-		return "HTTP " + strconv.Itoa(w.StatusCode) + " de CDN (Cloudflare)"
+		return "HTTP " + strconv.Itoa(w.StatusCode) + i18n.T(" de CDN (Cloudflare)")
 	}
 	return ""
 }
@@ -69,7 +70,7 @@ func (g techGroup) Line() string {
 	for i, p := range g.Ports {
 		ports[i] = strconv.Itoa(p)
 	}
-	return fmt.Sprintf("%d %s en %s %s: %d activos", g.Count, g.Kind, map[bool]string{true: "puerto", false: "puertos"}[len(ports) == 1], strings.Join(ports, ", "), len(g.Assets))
+	return fmt.Sprintf(i18n.T("%d %s en %s %s: %d activos"), g.Count, g.Kind, map[bool]string{true: i18n.T("puerto"), false: i18n.T("puertos")}[len(ports) == 1], strings.Join(ports, ", "), len(g.Assets))
 }
 
 // maxTechAssets bounds the asset list of one group in the PDF and Markdown; the HTML detail and results.json have all.
@@ -90,7 +91,7 @@ func (g techGroup) CompactFor(domain string) string {
 	if len(names) <= maxTechAssets {
 		return strings.Join(names, ", ")
 	}
-	return fmt.Sprintf("%s y %d más (lista completa en results.json)", strings.Join(names[:maxTechAssets], ", "), len(names)-maxTechAssets)
+	return fmt.Sprintf(i18n.T("%s y %d más (lista completa en results.json)"), strings.Join(names[:maxTechAssets], ", "), len(names)-maxTechAssets)
 }
 
 func techSummary(r recon.Result) []techGroup {
@@ -159,5 +160,5 @@ func techNote(groups []techGroup) string {
 	if len(groups) == 0 {
 		return ""
 	}
-	return "Resultados técnicos repetitivos, agrupados por tipo. Los nombres son relativos al dominio escaneado. results.json e inventory.csv conservan cada comprobación."
+	return i18n.T("Resultados técnicos repetitivos, agrupados por tipo. Los nombres son relativos al dominio escaneado. results.json e inventory.csv conservan cada comprobación.")
 }

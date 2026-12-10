@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TyronZero/tyrecon/internal/i18n"
 	"github.com/TyronZero/tyrecon/internal/recon"
 	"golang.org/x/net/publicsuffix"
 )
@@ -17,14 +18,14 @@ import (
 func parseTarget(input string, ptr func(context.Context, string) ([]string, error)) (string, error) {
 	s := strings.TrimSpace(input)
 	if s == "" {
-		return "", errors.New("escriba una IP, una URL o un dominio")
+		return "", errors.New(i18n.T("escriba una IP, una URL o un dominio"))
 	}
 	if !strings.Contains(s, "://") {
 		s = "//" + s
 	}
 	u, err := url.Parse(s)
 	if err != nil || u.Hostname() == "" {
-		return "", errors.New("objetivo no reconocido")
+		return "", errors.New(i18n.T("objetivo no reconocido"))
 	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 	if ip, err := netip.ParseAddr(host); err == nil {
@@ -32,14 +33,14 @@ func parseTarget(input string, ptr func(context.Context, string) ([]string, erro
 	}
 	d, err := publicsuffix.EffectiveTLDPlusOne(host)
 	if err != nil {
-		return "", errors.New("no es un dominio válido: " + host)
+		return "", errors.New(i18n.T("no es un dominio válido: ") + host)
 	}
 	return recon.NormalizeDomain(d)
 }
 
 func domainFromIP(ip netip.Addr, ptr func(context.Context, string) ([]string, error)) (string, error) {
 	if !recon.IsPublicIP(ip) {
-		return "", errors.New("la IP no es pública")
+		return "", errors.New(i18n.T("la IP no es pública"))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
@@ -51,7 +52,7 @@ func domainFromIP(ip netip.Addr, ptr func(context.Context, string) ([]string, er
 			}
 		}
 	}
-	return "", errors.New("la IP no tiene nombre inverso; indique el dominio principal")
+	return "", errors.New(i18n.T("la IP no tiene nombre inverso; indique el dominio principal"))
 }
 
 func systemPTR(ctx context.Context, ip string) ([]string, error) {
@@ -79,21 +80,21 @@ func previewTarget(input string) targetPreview {
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Hostname() == "" {
-		return targetPreview{Kind: kind, Err: "objetivo no reconocido"}
+		return targetPreview{Kind: kind, Err: i18n.T("objetivo no reconocido")}
 	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 	if ip, err := netip.ParseAddr(host); err == nil {
 		if !recon.IsPublicIP(ip) {
-			return targetPreview{Kind: "ip", Err: "la IP no es pública"}
+			return targetPreview{Kind: "ip", Err: i18n.T("la IP no es pública")}
 		}
 		return targetPreview{Kind: "ip"}
 	}
 	d, err := publicsuffix.EffectiveTLDPlusOne(host)
 	if err != nil {
-		return targetPreview{Kind: kind, Err: "aún no es un dominio válido"}
+		return targetPreview{Kind: kind, Err: i18n.T("aún no es un dominio válido")}
 	}
 	if d, err = recon.NormalizeDomain(d); err != nil {
-		return targetPreview{Kind: kind, Err: "dominio no válido"}
+		return targetPreview{Kind: kind, Err: i18n.T("dominio no válido")}
 	}
 	return targetPreview{Domain: d, Kind: kind}
 }

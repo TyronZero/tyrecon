@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TyronZero/tyrecon/internal/i18n"
 	"github.com/TyronZero/tyrecon/internal/recon"
 	"github.com/TyronZero/tyrecon/internal/report"
 	"github.com/TyronZero/tyrecon/internal/storage"
@@ -46,7 +47,7 @@ func reportOptions(c Config, analyst, company string) report.Options {
 		analyst = c.Owner
 	}
 	if analyst == "" {
-		analyst = "No indicado"
+		analyst = "No indicado" // canonical; translated when the report shows it
 	}
 	if company == "" {
 		company = c.Company
@@ -61,11 +62,11 @@ func runScan(ctx context.Context, out io.Writer, c Config, domain string, o scan
 		return zero, "", errors.New("perfil desconocido")
 	}
 	if o.Profile == "offline" {
-		return zero, "", errors.New("use report para regenerar sin comunicaciones")
+		return zero, "", errors.New(i18n.T("use report para regenerar sin comunicaciones"))
 	}
 	// authorized_domains is an optional allow-list: when set, other domains are refused.
 	if !configuredScopeAllows(domain, c.AuthorizedDomains) {
-		return zero, "", errors.New("dominio fuera del alcance configurado (authorized_domains)")
+		return zero, "", errors.New(i18n.T("dominio fuera del alcance configurado (authorized_domains)"))
 	}
 	if o.Profile == "inventory" && o.Inventory == "" {
 		return zero, "", errors.New("inventory requiere --inventory")
@@ -94,15 +95,15 @@ func runScan(ctx context.Context, out io.Writer, c Config, domain string, o scan
 		resume = &cp
 		if age := time.Since(cp.SavedAt); age > recon.ResumeMaxAge {
 			stale = age
-			if o.Confirm != nil && !o.Confirm(recon.StaleNote(age)+" ¿Continuar?") {
-				return zero, "", errors.New("reanudación cancelada; " + "inicie un escaneo nuevo (sin --reanudar)")
+			if o.Confirm != nil && !o.Confirm(recon.StaleNote(age)+i18n.T(" ¿Continuar?")) {
+				return zero, "", errors.New(i18n.T("reanudación cancelada; ") + i18n.T("inicie un escaneo nuevo (sin --reanudar)"))
 			}
 		}
 		if len(o.DNS) == 0 { // the same configuration as the interrupted scan unless the user says otherwise
 			o.DNS = cp.Config.DNS
 		}
 		if !configuredScopeAllows(cp.Domain, c.AuthorizedDomains) {
-			return zero, "", errors.New("dominio fuera del alcance configurado (authorized_domains)")
+			return zero, "", errors.New(i18n.T("dominio fuera del alcance configurado (authorized_domains)"))
 		}
 		// The --rango blocks of the interrupted scan are part of its state: flag > checkpoint > config.
 		// A different --rango is refused (never mixed); config own_ranges are added below as always.
@@ -112,10 +113,10 @@ func runScan(ctx context.Context, out io.Writer, c Config, domain string, o scan
 		}
 		want, e := normalizedRanges(cp.Config.Ranges) // same rules as --rango: a doctored checkpoint cannot widen the scope
 		if e != nil {
-			return zero, "", fmt.Errorf("el punto de control no es válido (%v); inicie un escaneo nuevo (sin --reanudar)", e)
+			return zero, "", fmt.Errorf(i18n.T("el punto de control no es válido (%v); inicie un escaneo nuevo (sin --reanudar)"), e)
 		}
 		if len(have) > 0 && !slices.Equal(have, want) {
-			return zero, "", fmt.Errorf("configuración incompatible: el punto de control se hizo con los rangos [%s] y ahora se piden [%s]; reanude sin --rango o inicie un escaneo nuevo (sin --reanudar)", strings.Join(want, ", "), strings.Join(have, ", "))
+			return zero, "", fmt.Errorf(i18n.T("configuración incompatible: el punto de control se hizo con los rangos [%s] y ahora se piden [%s]; reanude sin --rango o inicie un escaneo nuevo (sin --reanudar)"), strings.Join(want, ", "), strings.Join(have, ", "))
 		}
 		o.Ranges = want
 	}
@@ -143,11 +144,11 @@ func runScan(ctx context.Context, out io.Writer, c Config, domain string, o scan
 			providers[i] = db.CacheSource(p)
 		}
 	}
-	fmt.Fprintf(out, "Objetivo: %s | Tipo de escaneo: %s | Fuentes: %d\n", domain, report.ScanKind(o.Profile), len(providers))
+	fmt.Fprintf(out, i18n.T("Objetivo: %s | Tipo de escaneo: %s | Fuentes: %d\n"), domain, report.ScanKind(o.Profile), len(providers))
 	if emit == nil {
 		emit = func(e recon.Event) {
 			if e.Kind == "start" || e.Kind == "done" || e.Kind == "limit" {
-				fmt.Fprintf(out, "  [%s] %s %s\n", e.Stage, e.Kind, e.Msg)
+				fmt.Fprintf(out, "  [%s] %s %s\n", i18n.T(e.Stage), e.Kind, i18n.T(e.Msg))
 			}
 		}
 	}
@@ -160,7 +161,7 @@ func runScan(ctx context.Context, out io.Writer, c Config, domain string, o scan
 		}
 	}
 	if resume != nil {
-		fmt.Fprintf(out, "Reanudando el escaneo %s: fases ya completadas (%s) no se repiten. Rangos: %s | DNS: %s\n", resume.Result.ID, strings.Join(resume.Completed, ", "), orNone(cliRanges), orNone(dnsServers))
+		fmt.Fprintf(out, i18n.T("Reanudando el escaneo %s: fases ya completadas (%s) no se repiten. Rangos: %s | DNS: %s\n"), resume.Result.ID, strings.Join(resume.Completed, ", "), orNone(cliRanges), orNone(dnsServers))
 	}
 	r := recon.Scan(ctx, plan, emit)
 	r.EffectiveConfig = map[string]any{"profile": o.Profile, "scope": domain}
@@ -184,7 +185,7 @@ func runScan(ctx context.Context, out io.Writer, c Config, domain string, o scan
 		}
 	}
 	if o.Profile == "inventory" {
-		r.Limitations = append(r.Limitations, "Inventario importado sin validación DNS actual")
+		r.Limitations = append(r.Limitations, i18n.T("Inventario importado sin validación DNS actual"))
 	}
 	if dbErr != nil {
 		return r, "", dbErr
@@ -213,9 +214,9 @@ func runScan(ctx context.Context, out io.Writer, c Config, domain string, o scan
 
 // printSummary writes the closing console lines: result header, reports path and every limitation.
 func printSummary(out io.Writer, r recon.Result, path string) {
-	fmt.Fprintf(out, "ID: %s | Estado: %s | Activos únicos: %d | Duración: %s\nInformes: %s\n", r.ID, r.Status, len(r.Assets), r.FinishedAt.Sub(r.StartedAt).Round(time.Millisecond), path)
+	fmt.Fprintf(out, i18n.T("ID: %s | Estado: %s | Activos únicos: %d | Duración: %s\nInformes: %s\n"), r.ID, i18n.T(r.Status), len(r.Assets), r.FinishedAt.Sub(r.StartedAt).Round(time.Millisecond), path)
 	for _, x := range r.Limitations {
-		fmt.Fprintln(out, "Limitación:", x)
+		fmt.Fprintln(out, i18n.T("Limitación:"), i18n.T(x))
 	}
 }
 

@@ -97,6 +97,16 @@ If you prefer not to use the screen: `tyrecon scan mycompany.com`
 
 There is a [sample report](examples/demo-report.pdf) built from invented data so you can see what it looks like.
 
+### Language
+
+The program and its reports are available in English and Spanish. It follows your system language (`LANG`) and falls back to Spanish. To choose one:
+
+- In the program screen, press `ctrl+l` at any time to switch between Spanish and English.
+- `tyrecon --lang en scan mycompany.com` (or `--lang es`) for a single run.
+- `language: en` in the configuration file, or `TYRECON_LANG=en` in the environment.
+
+The language of the report is the one active when it is generated, so a saved scan can be regenerated in the other language with `tyrecon --lang en report ID`. The stored data (`results.json`) always keeps the Spanish identifiers, so it does not change with the language. The HTML report adapts to phones and tablets.
+
 ## What the results mean
 
 | You will see | It means |

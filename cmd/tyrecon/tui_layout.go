@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/TyronZero/tyrecon/internal/i18n"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -84,7 +85,7 @@ func limitationLines(limits []string, width int) []string {
 		if pri {
 			maxL = 0
 		}
-		for k, ln := range wrapText(l, width-4, "", maxL) {
+		for k, ln := range wrapText(i18n.T(l), width-4, "", maxL) { // priority is decided on the Spanish text, the wrapping on the shown one
 			mark := "  "
 			if k == 0 {
 				mark = tag("!") + " "
@@ -100,7 +101,7 @@ func keysFit(width int, pairs ...string) string {
 	var lines []string
 	cur, curW := "", 1
 	for i := 0; i+1 < len(pairs); i += 2 {
-		part := text.Bold(true).Render(pairs[i]) + " " + faint.Render(pairs[i+1])
+		part := text.Bold(true).Render(pairs[i]) + " " + faint.Render(i18n.T(pairs[i+1]))
 		w := lipgloss.Width(part)
 		if cur != "" && curW+3+w > width {
 			lines = append(lines, " "+cur)

@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/TyronZero/tyrecon/internal/i18n"
 	"github.com/TyronZero/tyrecon/internal/recon"
 	"golang.org/x/text/encoding/charmap"
 	"golang.org/x/text/runes"
@@ -37,11 +38,11 @@ type Options struct {
 func ScanKind(profile string) string {
 	switch profile {
 	case "standard":
-		return "Completo (fuentes públicas, DNS, web y TLS)"
+		return i18n.T("Completo (fuentes públicas, DNS, web y TLS)")
 	case "passive":
-		return "Solo fuentes públicas (sin consultas al objetivo)"
+		return i18n.T("Solo fuentes públicas (sin consultas al objetivo)")
 	case "inventory":
-		return "Importación de una lista (sin consultas de red)"
+		return i18n.T("Importación de una lista (sin consultas de red)")
 	}
 	return profile
 }
@@ -51,15 +52,15 @@ const credit = "Generado con tyrecon · Created by TyZero"
 
 // cover is the fact sheet at the top of every report. The analyst appears here and nowhere else.
 func cover(r recon.Result, o Options) [][]string {
-	rows := [][]string{{"Dominio", r.Domain}}
+	rows := [][]string{{i18n.T("Dominio"), r.Domain}}
 	if o.Owner != "" {
-		rows = append(rows, []string{"Analista", o.Owner})
+		rows = append(rows, []string{i18n.T("Analista"), i18n.T(o.Owner)})
 	}
 	if o.Company != "" {
-		rows = append(rows, []string{"Empresa", o.Company})
+		rows = append(rows, []string{i18n.T("Empresa"), o.Company})
 	}
-	rows = append(rows, []string{"Fecha", stamp(r.StartedAt)}, []string{"Estado", r.Status},
-		[]string{"Clasificación", o.Classification}, []string{"ID", r.ID})
+	rows = append(rows, []string{i18n.T("Fecha"), stamp(r.StartedAt)}, []string{i18n.T("Estado"), i18n.T(r.Status)},
+		[]string{i18n.T("Clasificación"), i18n.T(o.Classification)}, []string{"ID", r.ID})
 	return rows
 }
 
@@ -107,18 +108,18 @@ func weakLine(a recon.Asset) string {
 }
 
 func ipLine(i recon.IPInfo) string {
-	kind := "propia"
+	kind := i18n.T("propia")
 	if i.Shared {
-		kind = "compartida (CDN/nube)"
+		kind = i18n.T("compartida (CDN/nube)")
 	}
 	return fmt.Sprintf("%s | %s | %s | %s | puertos: %s", i.IP, i.PTR, i.Provider, kind, i.PortsLabel())
 }
 
 func changeLines(o Options) []string {
 	if !o.HasPrevious {
-		return []string{"Primer escaneo de este dominio: no hay base de comparación."}
+		return []string{i18n.T("Primer escaneo de este dominio: no hay base de comparación.")}
 	}
-	lines := []string{fmt.Sprintf("Activos nuevos: %d. No observados de nuevo: %d (no se interpreta como eliminación).", len(o.NewNames), len(o.GoneNames))}
+	lines := []string{fmt.Sprintf(i18n.T("Activos nuevos: %d. No observados de nuevo: %d (no se interpreta como eliminación)."), len(o.NewNames), len(o.GoneNames))}
 	for _, n := range o.NewNames {
 		lines = append(lines, "+ "+n)
 	}
@@ -131,7 +132,7 @@ func changeLines(o Options) []string {
 // firstName turns the analyst's first name into a safe folder label ("José Luis" -> "jose").
 func firstName(owner string) string {
 	f := strings.Fields(owner)
-	if len(f) == 0 {
+	if len(f) == 0 || owner == "No indicado" {
 		return "analista"
 	}
 	plain, _, _ := transform.String(transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC), strings.ToLower(f[0]))
@@ -173,7 +174,7 @@ func Generate(base string, r recon.Result, o Options) (string, error) {
 		return "", fmt.Errorf("ruta de informe inválida")
 	}
 	if o.Classification == "" {
-		o.Classification = "Sin clasificar"
+		o.Classification = "Sin clasificar" // canonical; translated where it is shown
 	}
 	if err := os.MkdirAll(base, 0700); err != nil {
 		return "", err
@@ -218,7 +219,7 @@ func Generate(base string, r recon.Result, o Options) (string, error) {
 func csvData(a []recon.Asset) []byte {
 	var b strings.Builder
 	w := csv.NewWriter(&b)
-	_ = w.Write([]string{"subdominio", "estado", "fuentes", "ips", "cname", "evidencias", "web", "http", "titulo", "puertos_alternos", "proveedor", "hallazgos"})
+	_ = w.Write([]string{"subdominio", "estado", i18n.T("fuentes"), "ips", "cname", "evidencias", "web", "http", "titulo", "puertos_alternos", "proveedor", "hallazgos"})
 	for _, x := range a {
 		var refs []string
 		for _, e := range x.Evidence {
@@ -272,23 +273,23 @@ func Statistics(r recon.Result) Counts {
 func params(r recon.Result) [][]string {
 	var sources []string
 	for _, c := range r.Coverage {
-		sources = append(sources, fmt.Sprintf("%s (%s, %d)", c.Source, c.Status, c.Count))
+		sources = append(sources, fmt.Sprintf("%s (%s, %d)", i18n.T(c.Source), i18n.T(c.Status), c.Count))
 	}
 	rows := [][]string{
-		{"Tipo de escaneo", ScanKind(r.Profile)},
-		{"Inicio", isoUTC(r.StartedAt)},
-		{"Fin", isoUTC(r.FinishedAt)},
-		{"Duración", duration(r)},
-		{"Fuentes y técnicas", strings.Join(sources, "; ")},
+		{i18n.T("Tipo de escaneo"), ScanKind(r.Profile)},
+		{i18n.T("Inicio"), isoUTC(r.StartedAt)},
+		{i18n.T("Fin"), isoUTC(r.FinishedAt)},
+		{i18n.T("Duración"), duration(r)},
+		{i18n.T("Fuentes y técnicas"), strings.Join(sources, "; ")},
 	}
 	if v, ok := r.EffectiveConfig["wordlist"]; ok {
-		rows = append(rows, []string{"Lista de etiquetas DNS", fmt.Sprint(v)})
+		rows = append(rows, []string{i18n.T("Lista de etiquetas DNS"), fmt.Sprint(v)})
 	}
 	if v, ok := r.EffectiveConfig["declared_ranges"]; ok {
-		rows = append(rows, []string{"Bloques IP declarados", fmt.Sprint(v)})
+		rows = append(rows, []string{i18n.T("Bloques IP declarados"), fmt.Sprint(v)})
 	}
 	if v, ok := r.EffectiveConfig["authorized"]; ok {
-		rows = append(rows, []string{"Autorización declarada", fmt.Sprint(v)})
+		rows = append(rows, []string{i18n.T("Autorización declarada"), fmt.Sprint(v)})
 	}
 	return rows
 }
@@ -357,19 +358,19 @@ func webSummary(checks []recon.WebCheck) string {
 			item += " " + check.TLSVersion
 		}
 		if !check.CertNotAfter.IsZero() {
-			item += " certificado vence " + check.CertNotAfter.UTC().Format("2006-01-02")
+			item += i18n.T(" certificado vence ") + check.CertNotAfter.UTC().Format("2006-01-02")
 		}
 		if check.Title != "" {
 			item += fmt.Sprintf(" %q", check.Title)
 		}
 		if check.Server != "" {
-			item += " servidor " + check.Server
+			item += i18n.T(" servidor ") + check.Server
 		}
 		if check.CertIssuer != "" {
-			item += " emisor " + check.CertIssuer
+			item += i18n.T(" emisor ") + check.CertIssuer
 		}
 		if check.Error != "" {
-			item += " error: " + check.Error
+			item += i18n.T(" error: ") + check.Error
 		}
 		parts = append(parts, item)
 	}

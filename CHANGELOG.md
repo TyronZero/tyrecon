@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Added
+- English and Spanish across the console, the command line and the reports (HTML, PDF, Markdown, CSV). It follows `LANG`; choose it with `--lang`, `language:` in the configuration, `TYRECON_LANG` or `ctrl+l` in the console. Stored data keeps its Spanish identifiers, and a saved scan can be regenerated in either language.
+- The HTML report is responsive: tables become stacked cards on phones, nothing overflows the viewport and long names wrap.
 - `--dns` (or `dns:` in the configuration) replaces the system resolvers for the whole scan, which helps behind a VPN, NAT or virtual machine.
 - DNS pacing adapts to timeouts, and names the system resolver could not answer are retried against public resolvers.
 - Scans survive a lost connection: tyrecon checks connectivity before and during a scan, waits for it to return (`--espera-red`), saves a checkpoint after each clean phase and continues with `--reanudar`. Works on Linux, macOS and Windows.

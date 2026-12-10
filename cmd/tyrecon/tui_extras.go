@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/TyronZero/tyrecon/internal/i18n"
 	"strings"
 	"time"
 
@@ -82,6 +83,7 @@ func (m tuiModel) tabBar() string {
 	counts := []int{len(m.rows()), len(report.FindingRows(m.result)), len(m.result.IPInfo)}
 	var parts []string
 	for i, n := range tabNames {
+		n = i18n.T(n)
 		if m.width() < 56 {
 			n = strings.Fields(n)[0] // "IP y puertos" -> "IP"
 		}
@@ -119,7 +121,7 @@ func (m tuiModel) tabBody(size int) (string, int) {
 		}
 		head = fmt.Sprintf("  %-9s ", "Severidad")
 		if whereW > 0 {
-			head += fmt.Sprintf("%-*s ", whereW, "Dónde")
+			head += fmt.Sprintf("%-*s ", whereW, i18n.T("Dónde"))
 		}
 		head += "Hallazgo"
 		for _, f := range report.FindingRows(m.result) {
@@ -182,7 +184,7 @@ func (m tuiModel) tabBody(size int) (string, int) {
 		b.WriteString(cur + line + "\n")
 	}
 	if len(rows) == 0 {
-		b.WriteString(faint.Render("  nada que mostrar en esta vista") + "\n")
+		b.WriteString(faint.Render(i18n.T("  nada que mostrar en esta vista")) + "\n")
 	}
 	for i := max(end-start, 1); i < size; i++ {
 		b.WriteString("\n")

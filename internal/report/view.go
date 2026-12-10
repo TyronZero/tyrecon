@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TyronZero/tyrecon/internal/i18n"
 	"github.com/TyronZero/tyrecon/internal/recon"
 )
 
@@ -67,7 +68,7 @@ func (g findingGroup) List(limit int) string {
 	var s []string
 	for i, a := range g.Affected {
 		if limit > 0 && i == limit {
-			s = append(s, fmt.Sprintf("y %d más (lista completa en results.json)", len(g.Affected)-limit))
+			s = append(s, fmt.Sprintf(i18n.T("y %d más (lista completa en results.json)"), len(g.Affected)-limit))
 			break
 		}
 		s = append(s, a.String())
@@ -119,7 +120,7 @@ func buildView(r recon.Result, o Options) view {
 	st, _ := liveStats(r)
 	v := view{R: r, O: o, Cover: cover(r, o), Stats: st, Confirmed: confirmed(r), Changes: changeLines(o), Params: params(r)}
 	v.Shared, v.Own = infraGroups(r)
-	v.Findings = groupFindings(r)
+	v.Findings = translateGroups(groupFindings(r))
 	for _, g := range v.Findings {
 		if g.Severity != "info" && len(v.Top) < 8 {
 			v.Top = append(v.Top, g)
@@ -132,18 +133,18 @@ func buildView(r recon.Result, o Options) view {
 	v.RiskLine = strings.Join(risk, ", ")
 	v.Exceptions = webExceptions(r)
 	v.Figures = [][]string{
-		{"Activos identificados", fmtInt(st.Total)}, {"Confirmados por DNS", fmtInt(v.Confirmed)},
-		{"Resuelven a una IP", fmtInt(st.Resolved)}, {"Responden por HTTP", fmtInt(st.Responding)},
-		{"Respuestas 2xx / 3xx", fmtInt(st.C2) + " / " + fmtInt(st.C3)}, {"Respuestas 4xx / 5xx", fmtInt(st.C4) + " / " + fmtInt(st.C5)},
-		{"Resuelven sin web", fmtInt(st.NoWeb)}, {"Solo por wildcard", fmtInt(st.Wildcard)},
-		{"Sin resolución", fmtInt(st.Unresolved)}, {"Fuentes consultadas", fmtInt(len(r.Coverage))},
+		{i18n.T("Activos identificados"), fmtInt(st.Total)}, {i18n.T("Confirmados por DNS"), fmtInt(v.Confirmed)},
+		{i18n.T("Resuelven a una IP"), fmtInt(st.Resolved)}, {i18n.T("Responden por HTTP"), fmtInt(st.Responding)},
+		{i18n.T("Respuestas 2xx / 3xx"), fmtInt(st.C2) + " / " + fmtInt(st.C3)}, {i18n.T("Respuestas 4xx / 5xx"), fmtInt(st.C4) + " / " + fmtInt(st.C5)},
+		{i18n.T("Resuelven sin web"), fmtInt(st.NoWeb)}, {i18n.T("Solo por wildcard"), fmtInt(st.Wildcard)},
+		{i18n.T("Sin resolución"), fmtInt(st.Unresolved)}, {i18n.T("Fuentes consultadas"), fmtInt(len(r.Coverage))},
 	}
 	maxCov := 1
 	for _, c := range r.Coverage {
 		maxCov = max(maxCov, c.Count)
 	}
 	for _, c := range r.Coverage {
-		v.Coverage = append(v.Coverage, covRow{c.Source, c.Status, c.Error, c.Count, c.Count * 100 / maxCov})
+		v.Coverage = append(v.Coverage, covRow{i18n.T(c.Source), i18n.T(c.Status), i18n.T(c.Error), c.Count, c.Count * 100 / maxCov})
 	}
 	for _, l := range r.Limitations {
 		dup := false
@@ -151,16 +152,16 @@ func buildView(r recon.Result, o Options) view {
 			dup = dup || c.Error != "" && l == "Fuente "+c.Source+": "+c.Error
 		}
 		if !dup { // a failed source already shows its error in the coverage table
-			v.Limits = append(v.Limits, l)
+			v.Limits = append(v.Limits, i18n.T(l))
 		}
 	}
 	v.Tech = techSummary(r)
 	v.TechNote = techNote(v.Tech)
 	v.TechAll = techDetail(r)
 	for _, i := range r.IPInfo {
-		kind := "propia"
+		kind := i18n.T("propia")
 		if i.Shared {
-			kind = "compartida"
+			kind = i18n.T("compartida")
 		}
 		v.IPs = append(v.IPs, ipRow{i.IP, i.PTR, i.Provider, kind, i.PortsLabel()})
 	}
@@ -173,7 +174,7 @@ func buildView(r recon.Result, o Options) view {
 			}
 			byTarget[c] = append(byTarget[c], a.Name)
 		}
-		v.Inventory = append(v.Inventory, invRow{a.Name, statusText(a.Status), a.Provider, plural(len(a.Sources), "fuente", "fuentes")})
+		v.Inventory = append(v.Inventory, invRow{a.Name, statusText(a.Status), a.Provider, plural(len(a.Sources), i18n.T("fuente"), i18n.T("fuentes"))})
 	}
 	sort.Strings(targets)
 	for _, t := range targets {
@@ -355,13 +356,13 @@ func groupFindings(r recon.Result) []findingGroup {
 	for _, i := range r.Issues {
 		if m := reUnconfirmed.FindStringSubmatch(i.Title); m != nil {
 			// The service name goes into the part; the wording of the cause stays exact (catch-all confirmed or undecided).
-			title, detail := "Puertos abiertos sin confirmar", strings.Replace(i.Detail, " como "+m[1], " con el protocolo esperado", 1)
+			title, detail := i18n.T("Puertos abiertos sin confirmar"), strings.Replace(i.Detail, " como "+m[1], i18n.T(" con el protocolo esperado"), 1)
 			if strings.HasPrefix(i.Detail, "se perdió la conexión") {
-				title = "Puertos abiertos sin confirmar, comprobación de catch-all interrumpida"
+				title = i18n.T("Puertos abiertos sin confirmar, comprobación de catch-all interrumpida")
 			}
 			add(i.Severity, title, detail, m[2], m[1]+" "+m[3])
 		} else if m := reIPIssue.FindStringSubmatch(i.Title); m != nil {
-			add(i.Severity, "IP que "+m[2], i.Detail, m[1], "")
+			add(i.Severity, i18n.T("IP que ")+m[2], i.Detail, m[1], "")
 		} else {
 			add(i.Severity, i.Title, i.Detail, r.Domain, "")
 		}
@@ -397,16 +398,34 @@ func groupFindings(r recon.Result) []findingGroup {
 	return groups
 }
 
+// translateGroups puts the texts that come from the scan data (Spanish) in the active language. It runs after
+// the grouping, which matches on the Spanish wording.
+func translateGroups(gs []findingGroup) []findingGroup {
+	for i := range gs {
+		g := &gs[i]
+		g.Title, g.Detail = i18n.T(g.Title), i18n.T(g.Detail)
+		for k := range g.Affected {
+			for j, p := range g.Affected[k].Parts {
+				g.Affected[k].Parts[j] = i18n.T(p)
+			}
+			for j, d := range g.Affected[k].Details {
+				g.Affected[k].Details[j] = i18n.T(d)
+			}
+		}
+	}
+	return gs
+}
+
 func sevLabel(s string) string {
 	switch s {
 	case "alta":
-		return "Alta"
+		return i18n.T("Alta")
 	case "media":
-		return "Media"
+		return i18n.T("Media")
 	case "baja":
-		return "Baja"
+		return i18n.T("Baja")
 	case "info":
-		return "Informativa"
+		return i18n.T("Informativa")
 	}
 	return s
 }
@@ -445,37 +464,39 @@ func webExceptions(r recon.Result) []exception {
 			case w.Error != "" || a.Status == "wildcard": // a wildcard name only repeats the control answer
 				continue
 			case w.CertError != "":
-				add("certificado no confiable: "+w.CertError, target, a.Name)
+				add(i18n.T("certificado no confiable: ")+w.CertError, target, a.Name)
 			case !w.CertNotAfter.IsZero() && w.CertNotAfter.Year() > 1 && w.CertNotAfter.Before(ref):
-				add("certificado caducado el "+w.CertNotAfter.UTC().Format("2006-01-02"), target, a.Name)
+				add(i18n.T("certificado caducado el ")+w.CertNotAfter.UTC().Format("2006-01-02"), target, a.Name)
 			case !w.CertNotAfter.IsZero() && w.CertNotAfter.Year() > 1 && w.CertNotAfter.Before(ref.AddDate(0, 0, 30)):
-				add("certificado caduca el "+w.CertNotAfter.UTC().Format("2006-01-02"), target, a.Name)
+				add(i18n.T("certificado caduca el ")+w.CertNotAfter.UTC().Format("2006-01-02"), target, a.Name)
 			}
 			if w.StatusCode >= 500 && !cdnCode(w.StatusCode) {
-				add(fmt.Sprintf("respuesta HTTP %d del origen", w.StatusCode), target, a.Name)
+				add(fmt.Sprintf(i18n.T("respuesta HTTP %d del origen"), w.StatusCode), target, a.Name)
 			}
 		}
 	}
 	return out
 }
 
-func (g findingGroup) Count() string { return plural(len(g.Affected), "afectado", "afectados") }
+func (g findingGroup) Count() string {
+	return plural(len(g.Affected), i18n.T("afectado"), i18n.T("afectados"))
+}
 
 // statusText turns an asset status identifier into the label shown in reports (the identifier stays in results.json).
 func statusText(s string) string {
 	switch s {
 	case "wildcard":
-		return "Wildcard"
+		return i18n.T("Wildcard")
 	case "wildcard_distinto":
-		return "Wildcard con respuesta propia"
+		return i18n.T("Wildcard con respuesta propia")
 	case "sin_resolucion":
-		return "Sin resolución"
+		return i18n.T("Sin resolución")
 	case "no_comprobado":
-		return "No comprobado"
+		return i18n.T("No comprobado")
 	case "confirmado":
-		return "Confirmado"
+		return i18n.T("Confirmado")
 	case "candidato":
-		return "Candidato"
+		return i18n.T("Candidato")
 	}
 	return s
 }

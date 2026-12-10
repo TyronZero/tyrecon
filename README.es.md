@@ -97,6 +97,16 @@ Si prefieres no usar la pantalla: `tyrecon scan miempresa.com`
 
 Hay un [informe de ejemplo](examples/demo-report.pdf) con datos inventados para ver cómo queda.
 
+### Idioma
+
+El programa y sus informes están disponibles en español e inglés. Sigue el idioma de su sistema (`LANG`) y, si no lo reconoce, usa español. Para elegir uno:
+
+- En la pantalla del programa, pulse `ctrl+l` en cualquier momento para cambiar entre español e inglés.
+- `tyrecon --lang en scan miempresa.com` (o `--lang es`) para una sola ejecución.
+- `language: en` en el archivo de configuración, o `TYRECON_LANG=en` en el entorno.
+
+El idioma del informe es el que está activo al generarlo, así que un escaneo guardado se puede regenerar en el otro idioma con `tyrecon --lang en report ID`. Los datos guardados (`results.json`) conservan siempre los identificadores en español, por lo que no cambian con el idioma. El informe HTML se adapta a teléfonos y tabletas.
+
 ## Qué significan los resultados
 
 | Verás | Significa |
