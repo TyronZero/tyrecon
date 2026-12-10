@@ -93,7 +93,7 @@ func TestFixedTitlesKeepTheirAccents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("pdftotext", "-layout", filepath.Join(path, "report.pdf"), "-").Output(); err == nil {
+	if out, err := exec.Command("pdftotext", "-enc", "UTF-8", "-layout", filepath.Join(path, "report.pdf"), "-").Output(); err == nil {
 		s := string(out)
 		for _, want := range []string{"Página 1 de", "Apéndice técnico", "Parámetros del escaneo", "Clasificación"} {
 			if !strings.Contains(s, want) {

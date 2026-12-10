@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -589,7 +590,7 @@ func TestScanInterruptedMidWebKeepsCheckpointAndResumeEqualsFullScan(t *testing.
 	if err != nil || !reflect.DeepEqual(cp.Completed, []string{"fuentes", "dns"}) {
 		t.Fatalf("cp=%+v err=%v", cp.Completed, err)
 	}
-	if st, _ := os.Stat(path); st.Mode().Perm() != 0600 {
+	if st, _ := os.Stat(path); runtime.GOOS != "windows" && st.Mode().Perm() != 0600 { // Windows has no permission bits
 		t.Fatalf("permisos %v", st.Mode())
 	}
 	if err := cp.Validate("example.com", "standard"); err != nil {
