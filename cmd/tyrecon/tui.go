@@ -29,7 +29,8 @@ type feedLine struct {
 type tuiState int
 
 const (
-	stInput tuiState = iota
+	stInput   tuiState = iota
+	stConfirm          // asks whether the user is authorized to scan the domain
 	stAnalyst
 	stRunning
 	stDone
@@ -282,6 +283,18 @@ func (m tuiModel) key(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch m.state {
 	case stRunning:
 		return m, nil
+	case stConfirm:
+		switch s {
+		case "s", "S", "y", "Y":
+			m.opts.NoPorts = false
+			return m.afterAuth()
+		case "p", "P":
+			m.opts.NoPorts = true // authorized for the names, but no TCP connections to the addresses they point to
+			return m.afterAuth()
+		case "esc", "n", "N":
+			m.state, m.note = stInput, ""
+		}
+		return m, nil
 	case stDetail:
 		if s == "esc" || s == "enter" || s == "q" {
 			m.state = stDone
@@ -401,7 +414,11 @@ func (m tuiModel) submit() (tea.Model, tea.Cmd) {
 		}
 		m.domain = d
 		m.input.Reset()
-		return m.afterAuth()
+		if listedInScope(d, m.cfg.AuthorizedDomains) { // the configuration already declares this domain as authorized
+			return m.afterAuth()
+		}
+		m.state, m.note = stConfirm, ""
+		return m, nil
 	case stAnalyst:
 		if v == "" {
 			m.note = i18n.T("este dato es obligatorio")
@@ -543,6 +560,13 @@ func (m tuiModel) View() string {
 		b.WriteString(faint.Render(i18n.T("   fuentes públicas · DNS · permutaciones · HTTP y TLS · certificados · puertos")) + "\n")
 		b.WriteString(faint.Render(i18n.T("   Úselo solo contra sistemas propios o con permiso")) + "\n\n")
 		b.WriteString(m.noteLine() + "\n" + m.rule() + "\n" + keys("enter", "lanzar", "esc", "salir", "ctrl+l", "ES/EN"))
+	case stConfirm:
+		b.WriteString(m.header(true))
+		b.WriteString(" " + text.Render(fmt.Sprintf(i18n.T("¿Tiene autorización para escanear %s?"), m.domain)) + "\n\n")
+		for _, l := range wrapText(i18n.T("Se consultarán fuentes públicas y el DNS, y se conectará a los servidores a los que apuntan sus nombres: web, certificados y puertos TCP comunes. Hágalo solo con sistemas propios o con permiso escrito."), m.width()-6, "", 0) {
+			b.WriteString(faint.Render("   "+l) + "\n")
+		}
+		b.WriteString("\n" + m.rule() + "\n" + keysFit(m.width(), "s", "sí, estoy autorizado", "p", "sí, pero sin conectar a puertos", "esc", "volver", "ctrl+l", "ES/EN"))
 	case stAnalyst:
 		b.WriteString(m.header(true))
 		b.WriteString(" " + text.Render(i18n.T("¿Quién ejecuta el escaneo?")) + faint.Render(i18n.T("  Saldrá como analista en el informe")) + "\n\n")

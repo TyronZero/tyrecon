@@ -88,6 +88,7 @@ On Linux and Mac, `make install` puts it in `~/.local/bin`.
    - Windows: `mkdir $HOME\tyrecon; cd $HOME\tyrecon`
 2. Type `tyrecon` and press Enter. The program screen opens.
 3. Type the domain (for example `mycompany.com`) and press Enter. A URL works too. While you type, it shows which domain it will scan.
+   The program then asks whether you are authorized to scan it. Answer `s` for the full scan, or `p` to scan without connecting to the ports of the servers its names point to. `esc` goes back.
 4. The first time it asks for your name; it appears in the report as the analyst.
 5. Wait. You will see live progress. `Esc` cancels and keeps what was already found.
 6. When it finishes you see the results. `Tab` switches between **assets**, **findings** and **IPs**; `/` searches; `q` quits.

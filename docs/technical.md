@@ -15,7 +15,7 @@ tyrecon update PACKAGE --sha256 HASH
 tyrecon version | doctor | config show
 ```
 
-Useful `scan` flags (`--lang es|en` works on every command): `--sin-puertos` (no TCP connections to resolved addresses: DNS, web and public sources only; use it when you do not own the infrastructure the names point to), `--analyst NAME`, `--company NAME`, `--rango CIDR` (repeatable), `--jsonl` (one JSON object per asset on stdout, progress on stderr), `--otx`, `--no-crtsh`, `--config FILE`, `--reanudar[=ID]`, `--espera-red DURATION` (default 60s, `0` = do not wait), `--sin-checkpoint`.
+The console and `tyrecon scan` (on a terminal) ask for authorization before a standard scan that will connect to ports; `authorized_domains` entries, `--sin-puertos` and `--reanudar` skip the question, and without a terminal it is never asked. Useful `scan` flags (`--lang es|en` works on every command): `--sin-puertos` (no TCP connections to resolved addresses: DNS, web and public sources only; use it when you do not own the infrastructure the names point to), `--analyst NAME`, `--company NAME`, `--rango CIDR` (repeatable), `--jsonl` (one JSON object per asset on stdout, progress on stderr), `--otx`, `--no-crtsh`, `--config FILE`, `--reanudar[=ID]`, `--espera-red DURATION` (default 60s, `0` = do not wait), `--sin-checkpoint`.
 
 ## Where files go
 

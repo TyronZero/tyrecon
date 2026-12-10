@@ -88,6 +88,7 @@ En Linux y Mac, `make install` lo deja en `~/.local/bin`.
    - Windows: `mkdir $HOME\tyrecon; cd $HOME\tyrecon`
 2. Escribe `tyrecon` y pulsa Enter. Se abre la pantalla del programa.
 3. Escribe el dominio (por ejemplo `miempresa.com`) y pulsa Enter. También acepta una URL. Mientras escribes, te muestra qué dominio va a escanear.
+   Después te pregunta si tienes autorización para escanearlo. Responde `s` para el escaneo completo, o `p` para escanear sin conectarte a los puertos de los servidores a los que apuntan sus nombres. `esc` vuelve atrás.
 4. La primera vez te pide tu nombre; saldrá en el informe como analista.
 5. Espera. Verás el avance en vivo. Con `Esc` cancelas y se guarda lo que ya se encontró.
 6. Al terminar verás los resultados. `Tab` cambia entre **activos**, **hallazgos** e **IP**; `/` busca; `q` sale.

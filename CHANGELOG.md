@@ -19,7 +19,7 @@
 - The scan reports unreliable DNS and nonexistent domains explicitly instead of ending as a clean scan.
 - The wildcard control retries slow answers before giving up, so one slow lookup no longer leaves every name unchecked.
 - The console wraps long notices to the terminal width and hides table columns by priority on narrow terminals.
-- The scan no longer asks for an authorization confirmation; `--authorized` is deprecated. `authorized_domains` remains an optional allow-list.
+- Before a standard scan the console asks whether you are authorized to scan the domain: `s` runs the full scan, `p` runs it without TCP connections to the resolved addresses, `esc` goes back. `tyrecon scan` asks the same on a terminal; it does not ask with `--sin-puertos`, when resuming, or when the domain is listed in `authorized_domains`. Without a terminal nothing is asked. `--authorized` stays deprecated.
 
 ### Security
 - `update` no longer trusts a checksums file found next to the package. Use `--sha256` with a hash received through another channel, or name the file with `--checksums`.

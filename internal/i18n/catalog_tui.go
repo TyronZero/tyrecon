@@ -44,6 +44,9 @@ func init() {
 		"activos": "assets", "hallazgos": "findings",
 		// key hints
 		"lanzar": "start", "salir": "quit", "continuar": "continue", "volver": "back", "idioma": "language",
+		"¿Tiene autorización para escanear %s?": "Are you authorized to scan %s?",
+		"Se consultarán fuentes públicas y el DNS, y se conectará a los servidores a los que apuntan sus nombres: web, certificados y puertos TCP comunes. Hágalo solo con sistemas propios o con permiso escrito.": "Public sources and DNS will be queried, and connections will be made to the servers its names point to: web, certificates and common TCP ports. Do this only with your own systems or with written permission.",
+		"sí, estoy autorizado": "yes, I am authorized", "sí, pero sin conectar a puertos": "yes, but do not connect to ports",
 		"mover": "move", "vista": "view", "detalle": "detail", "buscar": "search", "filtro": "filter", "orden": "order", "nuevo": "new", "sin resolver ": "unresolved ",
 		// filters and sort names shown in the status line
 		"todos": "all", "vivos": "alive", "con web": "with web", "riesgo": "risk", "nombre": "name",

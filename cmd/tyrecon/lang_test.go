@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,5 +50,29 @@ func TestCtrlLSwitchesLanguageOnEveryScreen(t *testing.T) {
 	m3, _ := m2.(tuiModel).key(tea.KeyMsg{Type: tea.KeyCtrlL})
 	if i18n.Current() != i18n.ES || m3.(tuiModel).View() != es {
 		t.Fatal("a second ctrl+l must return to Spanish")
+	}
+}
+
+func TestScanAsksForAuthorizationOnlyWhenItWillConnectToPorts(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // nothing reaches the network
+	asked := 0
+	ask := func(string) bool { asked++; return false }
+	run := func(c Config, o scanOpts) error {
+		o.Profile, o.Confirm = "standard", ask
+		_, _, err := runScan(ctx, &bytes.Buffer{}, c, "example.com", o, nil)
+		return err
+	}
+	if err := run(resumeCfg(t), scanOpts{}); err == nil || asked != 1 {
+		t.Fatalf("a refused authorization must stop the scan: asked=%d err=%v", asked, err)
+	}
+	asked = 0
+	if err := run(resumeCfg(t), scanOpts{NoPorts: true}); err != nil || asked != 0 {
+		t.Fatalf("without ports there is nothing to confirm: asked=%d err=%v", asked, err)
+	}
+	c := resumeCfg(t)
+	c.AuthorizedDomains = []string{"example.com"}
+	if err := run(c, scanOpts{}); err != nil || asked != 0 {
+		t.Fatalf("a domain listed in authorized_domains is already declared: asked=%d err=%v", asked, err)
 	}
 }

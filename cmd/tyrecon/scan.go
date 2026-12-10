@@ -136,6 +136,10 @@ func runScan(ctx context.Context, out io.Writer, c Config, domain string, o scan
 	if err != nil {
 		return zero, "", err
 	}
+	if o.Profile == "standard" && !o.NoPorts && resume == nil && o.Confirm != nil && !listedInScope(domain, c.AuthorizedDomains) &&
+		!o.Confirm(fmt.Sprintf(i18n.T("¿Tiene autorización para escanear %s? Se conectará a los servidores a los que apuntan sus nombres, incluidos puertos TCP comunes (con --sin-puertos no se abren conexiones a puertos)."), domain)) {
+		return zero, "", errors.New(i18n.T("escaneo cancelado: sin autorización confirmada"))
+	}
 	providers := providersForScan(o.Profile, o.Inventory, o.OTX, o.CRTSH)
 	db, dbErr := openDB(c) // also keeps the last good answer of each public source, for when one is down
 	if dbErr == nil {

@@ -32,6 +32,12 @@ type Config struct {
 	Language          string   `yaml:"language"` // es or en; empty: the system language
 }
 
+// listedInScope reports whether the configuration names the domain in authorized_domains, which counts as
+// the authorization the interface would otherwise ask for.
+func listedInScope(domain string, domains []string) bool {
+	return len(domains) > 0 && configuredScopeAllows(domain, domains)
+}
+
 func configuredScopeAllows(domain string, domains []string) bool {
 	if len(domains) == 0 {
 		return true
