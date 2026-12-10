@@ -64,7 +64,7 @@ func TestTechSummaryGroupsRepetitiveErrors(t *testing.T) {
 	if n := strings.Count(md, "i/o timeout"); n != 0 {
 		t.Fatalf("el Markdown repite %d líneas i/o timeout por activo", n)
 	}
-	if !strings.Contains(md, "## Resumen técnico") || strings.Index(md, "## Resumen técnico") < strings.Index(md, "## Limitaciones") {
+	if !strings.Contains(md, "## Resumen técnico") || strings.Index(md, "## Resumen técnico") < strings.Index(md, "## Cobertura y limitaciones") {
 		t.Fatal("el resumen técnico debe ir al final")
 	}
 	if !strings.Contains(md, "192 timeouts en puertos 8000, 8888: 96 activos") || strings.Contains(md, "521") && strings.Count(md, "521") > 3 {
@@ -93,7 +93,7 @@ func TestReportsKeepFullDetailAndShrinkPDF(t *testing.T) {
 	if i := strings.Index(h, "<details>"); i < 0 || strings.Count(h[:i], "i/o timeout") != 0 || strings.Count(h[i:], "i/o timeout") != 192 {
 		t.Fatalf("el HTML debe llevar los 192 timeouts solo dentro de <details>: %d dentro", strings.Count(h, "i/o timeout"))
 	}
-	if strings.Index(h, "Resumen técnico") < strings.Index(h, "Limitaciones y metodología") {
+	if strings.Index(h, "Resumen técnico") < strings.Index(h, "Cobertura y limitaciones") {
 		t.Fatal("Resumen técnico no está al final")
 	}
 	csv, _ := os.ReadFile(filepath.Join(dir, "inventory.csv"))

@@ -10,7 +10,7 @@ Created by **TyZero**, under the **TyZero Security** brand.
 
 You give it a domain, for example `mycompany.com`. tyrecon looks for the addresses that hang from it (such as `shop.mycompany.com` or `mail.mycompany.com`), checks which ones are online today, and flags signs worth a look: old software, open admin panels, badly configured email records, and more. When it finishes it saves a report as PDF and HTML that you can open and share.
 
-Everything it flags is a **lead to check, not a confirmed vulnerability**.
+Findings come from automated checks and are not validated manually.
 
 ## Use it responsibly
 

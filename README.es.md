@@ -10,7 +10,7 @@ Creado por **TyZero**, bajo la marca **TyZero Security**.
 
 Das un dominio, por ejemplo `miempresa.com`. tyrecon busca las direcciones que cuelgan de él (como `tienda.miempresa.com` o `correo.miempresa.com`), comprueba cuáles están en línea hoy y marca señales que merecen atención: programas viejos, paneles de administración abiertos, avisos de correo mal configurados, entre otras. Al terminar guarda un informe en PDF y HTML que puedes abrir y compartir.
 
-Todo lo que marca son **pistas para revisar, no vulnerabilidades confirmadas**.
+Los hallazgos proceden de comprobaciones automáticas y no se validan manualmente.
 
 ## Úsalo con responsabilidad
 

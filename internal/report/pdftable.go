@@ -7,75 +7,121 @@ import (
 )
 
 const (
-	tableLine   = 4.4  // mm per text line
-	tablePadY   = 1.2  // mm above and below the text of a row
+	tableLine   = 4.3  // mm per text line
+	tablePadY   = 1.1  // mm above and below the text of a row
 	tableBottom = 279. // A4 height minus the page break margin
+	tableFont   = 8.5
+	headHeight  = 6.5
 )
 
-// pdfTable draws a table with fixed column widths. Cell text wraps inside its cell (nothing is
-// cut), every row is as tall as its tallest cell, and the header repeats on each new page.
-// It never splits a row across pages.
+type tableRow struct {
+	cells [][]string
+	sizes []float64
+	h     float64
+}
+
+// layoutRow wraps every cell inside its column. A cell whose longest word (an IPv6 address, a long
+// host name) does not fit gets a smaller font instead of being cut in the middle.
+func layoutRow(p *gofpdf.Fpdf, widths []float64, row []string) tableRow {
+	t := tableRow{cells: make([][]string, len(widths)), sizes: make([]float64, len(widths))}
+	lines := 1
+	for i, w := range widths {
+		text := ""
+		if i < len(row) {
+			text = pdfLatin(strings.TrimSpace(row[i]))
+		}
+		size := tableFont
+		p.SetFontSize(size)
+		widest := 0.
+		for _, tok := range strings.Fields(text) {
+			widest = max(widest, p.GetStringWidth(tok))
+		}
+		if room := w - 2; widest > room {
+			size = max(5.5, tableFont*room/widest*0.97)
+			p.SetFontSize(size)
+		}
+		var split []string
+		for _, l := range p.SplitLines([]byte(text), w) {
+			split = append(split, string(l))
+		}
+		if len(split) == 0 {
+			split = []string{""}
+		}
+		t.cells[i], t.sizes[i] = split, size
+		lines = max(lines, len(split))
+	}
+	p.SetFontSize(tableFont)
+	t.h = float64(lines)*tableLine + 2*tablePadY
+	return t
+}
+
+// pdfTable draws a table with fixed column widths. Rows are as tall as their tallest cell and are
+// never split across pages; the header repeats on each page. A table does not start where fewer
+// than two rows fit, and a lone last row is not left by itself on a new page.
 func pdfTable(p *gofpdf.Fpdf, widths []float64, head []string, rows [][]string) {
 	p.SetCellMargin(1)
-	header := func() {
-		p.SetFont("Helvetica", "B", 8.5)
-		p.SetFillColor(41, 44, 48)
-		p.SetTextColor(255, 255, 255)
-		x, y := p.GetXY()
-		for i, h := range head {
-			p.Rect(x, y, widths[i], 7, "F")
-			p.SetXY(x, y+1.2)
-			p.CellFormat(widths[i], 4.6, pdfLatin(h), "", 0, "L", false, 0, "")
-			x += widths[i]
-		}
-		p.SetXY(p.GetX()-sum(widths), y+7)
-		p.SetTextColor(30, 30, 30)
-	}
+	defer p.SetCellMargin(0)
+	total := sum(widths)
 	left := p.GetX()
-	header()
-	p.SetFont("Helvetica", "", 8.5)
-	for n, row := range rows {
-		cells := make([][]string, len(widths))
-		lines := 1
-		for i := range widths {
-			text := ""
-			if i < len(row) {
-				text = strings.TrimSpace(row[i])
-			}
-			var split []string
-			for _, l := range p.SplitLines([]byte(pdfLatin(text)), widths[i]) {
-				split = append(split, string(l))
-			}
-			if len(split) == 0 {
-				split = []string{""}
-			}
-			cells[i] = split
-			lines = max(lines, len(split))
+	p.SetFont("Helvetica", "", tableFont)
+	laid := make([]tableRow, len(rows))
+	for i, r := range rows {
+		laid[i] = layoutRow(p, widths, r)
+	}
+	header := func() {
+		if head == nil {
+			return
 		}
-		h := float64(lines)*tableLine + 2*tablePadY
-		if p.GetY()+h > tableBottom {
+		p.SetFont("Helvetica", "", 8)
+		p.SetTextColor(111, 106, 97)
+		y := p.GetY()
+		for i, h := range head {
+			p.SetXY(left+sum(widths[:i]), y+1)
+			p.CellFormat(widths[i], 4.5, pdfLatin(h), "", 0, "L", false, 0, "")
+		}
+		p.SetDrawColor(52, 49, 44)
+		p.SetLineWidth(0.26)
+		p.Line(left, y+headHeight, left+total, y+headHeight)
+		p.SetXY(left, y+headHeight)
+		p.SetFont("Helvetica", "", tableFont)
+		p.SetTextColor(52, 49, 44)
+	}
+	startNeed := 0.
+	if head != nil {
+		startNeed = headHeight
+	}
+	for i := 0; i < len(laid) && i < 2; i++ {
+		startNeed += laid[i].h
+	}
+	if p.GetY()+startNeed > tableBottom {
+		p.AddPage()
+	}
+	p.SetX(left)
+	header()
+	for n, row := range laid {
+		need := row.h
+		if n == len(laid)-2 { // keep the last two rows together
+			need += laid[n+1].h
+		}
+		if p.GetY()+need > tableBottom {
 			p.AddPage()
 			p.SetX(left)
 			header()
-			p.SetFont("Helvetica", "", 8.5)
 		}
-		x, y := left, p.GetY()
-		if n%2 == 1 {
-			p.SetFillColor(244, 246, 248)
-			p.Rect(left, y, sum(widths), h, "F")
-		}
-		p.SetDrawColor(222, 226, 230)
-		p.Line(left, y+h, left+sum(widths), y+h)
+		y := p.GetY()
 		for i, w := range widths {
-			p.SetXY(x, y+tablePadY)
-			for _, l := range cells[i] {
+			p.SetFontSize(row.sizes[i])
+			p.SetXY(left+sum(widths[:i]), y+tablePadY)
+			for _, l := range row.cells[i] {
 				p.CellFormat(w, tableLine, l, "", 2, "L", false, 0, "")
 			}
-			x += w
 		}
-		p.SetXY(left, y+h)
+		p.SetFontSize(tableFont)
+		p.SetDrawColor(224, 220, 212)
+		p.SetLineWidth(0.26)
+		p.Line(left, y+row.h, left+total, y+row.h)
+		p.SetXY(left, y+row.h)
 	}
-	p.SetCellMargin(0)
 	p.Ln(2)
 }
 

@@ -78,6 +78,16 @@ Findings are leads to verify, not confirmed vulnerabilities. No scan guarantees 
 
 `--dns 1.1.1.1,8.8.8.8` (or `dns:`) makes every DNS query of the scan use only those resolvers (IPv4/IPv6, optional port). Without it the system resolvers are used and, only when they fail in bulk (the dead-DNS rule: half or more of at least 20 queries), the failed names get one retry against 1.1.1.1 and 9.9.9.9; that retry may only fill names left `no_comprobado` with a positive answer, and is noted as an informative limitation. Independently, the DNS pace is adaptive (AIMD): when 30% or more of the last 50 queries time out the rate and concurrency halve (never below 10%) and climb back 10% per 10 clean answers; with no timeouts it never intervenes. Thresholds are heuristics (`shortcut:` comments in `internal/recon/pool.go`).
 
+## Report layout
+
+HTML, PDF and Markdown draw one shared view (`internal/report/view.go`), so a fact appears once and in the same order: executive summary, exposed surface, findings, web and certificate exceptions, changes, coverage and limitations, parameters, technical appendix.
+
+- Exposed surface: assets that resolve to the same set of IPs form one block (provider, IPs once, assets grouped by identical status, HTTP code and title). Alternate ports shared by two or more assets of a block are written once; each asset shows only its exceptions. Assets with their own IP go to one table with the IP column. Names inside blocks are relative to the scanned domain.
+- Findings: same severity and title in several places is one finding with the list of affected places and a count. Findings that differ only by an IP in the title (open ports without banner, catch-all addresses) are merged by IP. When the detail differs between places it is shown next to each place.
+- Web exceptions: untrusted, expired or soon-to-expire (30 days) certificates and 5xx answers from the origin. Wildcard assets only repeat the control answer and are left out. Every check stays in `results.json`, `inventory.csv` and the folded HTML detail.
+- IP addresses are written in canonical compressed form. The PDF tables wrap on spaces and shrink the font of a cell whose longest word does not fit, so an address is never split.
+- Fixed texts use Spanish with accents (the PDF converts text to Windows-1252). `internal/report/language_test.go` checks the rendered reports against a list of forbidden phrases and for the accented titles.
+
 ## Technical summary in reports
 
 Per-asset web checks that are only technical noise (timeouts, refused connections, resolution failures, Cloudflare 520-527) are removed from the body lists of the HTML, PDF and Markdown reports and grouped in a final "Resumen técnico" by kind and port with a count and the affected assets (PDF/Markdown cut each list at 40 names). `results.json` and `inventory.csv` keep every check, and the HTML carries the full list in a folded `<details>`.

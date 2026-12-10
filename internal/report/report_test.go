@@ -155,16 +155,16 @@ func TestReportsShowTotalsAndWorkingAssets(t *testing.T) {
 		t.Fatalf("stats=%+v live=%+v", st, live)
 	}
 	md := markdown(r, Options{})
-	for _, want := range []string{"## Totales", "| 4 | 3 | 2 |", "## Activos funcionando (2)", "down.example.com", "8080:200", "Mantenimiento"} {
+	for _, want := range []string{"| Activos identificados | 4 |", "| Resuelven a una IP | 3 |", "| Responden por HTTP | 2 |", "down.example.com", "8080:200", "Mantenimiento"} {
 		if !strings.Contains(md, want) {
 			t.Fatalf("markdown missing %q:\n%s", want, md)
 		}
 	}
 	page, err := htmlData(r, Options{})
-	if err != nil || !strings.Contains(string(page), "2 de 4") || !strings.Contains(string(page), "Responden HTTP") {
+	if err != nil || !strings.Contains(string(page), "Responden por HTTP") {
 		t.Fatalf("html err=%v", err)
 	}
-	if rows := string(csvData(r.Assets)); !strings.Contains(rows, "http,titulo,puertos_alternos") || !strings.Contains(rows, "503,Mantenimiento,8080:200") {
+	if rows := string(csvData(r.Assets)); !strings.Contains(rows, "http,título,puertos_alternos") || !strings.Contains(rows, "503,Mantenimiento,8080:200") {
 		t.Fatalf("csv:\n%s", rows)
 	}
 }
@@ -176,13 +176,13 @@ func TestReportsListFindingsIPsAndChanges(t *testing.T) {
 		Assets: []recon.Asset{{Name: "old.example.com", Status: "sin_resolucion", Provider: "GitHub Pages", Issues: []recon.Issue{{Severity: "alta", Title: "Posible takeover: CNAME colgante hacia GitHub Pages"}}}}}
 	o := Options{HasPrevious: true, NewNames: []string{"new.example.com"}, GoneNames: []string{"gone.example.com"}}
 	md := markdown(r, o)
-	for _, want := range []string{"## Hallazgos priorizados (2)", "Redis expuesto", "takeover", "203.0.113.5", "+ new.example.com", "- gone.example.com"} {
+	for _, want := range []string{"## Hallazgos (2)", "Redis expuesto", "takeover", "203.0.113.5", "+ new.example.com", "- gone.example.com"} {
 		if !strings.Contains(md, want) {
 			t.Fatalf("markdown missing %q", want)
 		}
 	}
 	page, err := htmlData(r, o)
-	if err != nil || !strings.Contains(string(page), "Hallazgos priorizados") || !strings.Contains(string(page), "new.example.com") {
+	if err != nil || !strings.Contains(string(page), "Hallazgos") || !strings.Contains(string(page), "new.example.com") {
 		t.Fatalf("html err=%v", err)
 	}
 	if !strings.Contains(string(csvData(r.Assets)), "proveedor,hallazgos") || !strings.Contains(string(csvData(r.Assets)), "alta: Posible takeover") {
@@ -234,14 +234,17 @@ func TestAnalystAndCreditAppearOncePerReport(t *testing.T) {
 }
 
 func TestPDFFooterKeepsAccentedClassification(t *testing.T) {
-	r := recon.Result{ID: "pdf1", Domain: "example.com", StartedAt: time.Now()}
+	pdfCompress = false
+	t.Cleanup(func() { pdfCompress = true })
+	r := recon.Result{ID: "pdf1", Domain: "example.com", StartedAt: time.Date(2026, 12, 7, 14, 30, 0, 0, time.UTC)}
 	path, err := Generate(t.TempDir(), r, Options{Classification: "Demostración pública"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(filepath.Join(path, "report.pdf"))
-	if strings.Contains(string(b), "Ã") {
-		t.Fatal("PDF contains mojibake")
+	// cp1252 stores "ó" as the single byte 0xF3; UTF-8 bytes (0xC3 0xB3) would show as mojibake.
+	if !strings.Contains(string(b), "Demostraci\xf3n p\xfablica") || strings.Contains(string(b), "\xc3\xb3") {
+		t.Fatal("classification not encoded as cp1252 in the PDF")
 	}
 }
 

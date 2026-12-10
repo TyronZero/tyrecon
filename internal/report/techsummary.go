@@ -76,11 +76,21 @@ func (g techGroup) Line() string {
 const maxTechAssets = 40
 
 // Compact lists the affected assets, cut at maxTechAssets.
-func (g techGroup) Compact() string {
-	if len(g.Assets) <= maxTechAssets {
-		return strings.Join(g.Assets, ", ")
+func (g techGroup) Compact() string { return g.CompactFor("") }
+
+// CompactFor writes the names relative to domain (empty domain: as they are), cut at maxTechAssets.
+func (g techGroup) CompactFor(domain string) string {
+	names := g.Assets
+	if domain != "" {
+		names = make([]string, len(g.Assets))
+		for i, n := range g.Assets {
+			names[i] = relName(n, domain)
+		}
 	}
-	return fmt.Sprintf("%s y %d más (lista completa en results.json)", strings.Join(g.Assets[:maxTechAssets], ", "), len(g.Assets)-maxTechAssets)
+	if len(names) <= maxTechAssets {
+		return strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("%s y %d más (lista completa en results.json)", strings.Join(names[:maxTechAssets], ", "), len(names)-maxTechAssets)
 }
 
 func techSummary(r recon.Result) []techGroup {
@@ -149,5 +159,5 @@ func techNote(groups []techGroup) string {
 	if len(groups) == 0 {
 		return ""
 	}
-	return "Resultados técnicos repetitivos, agrupados para no repetirlos por activo. results.json e inventory.csv conservan cada comprobación."
+	return "Resultados técnicos repetitivos, agrupados por tipo. Los nombres son relativos al dominio escaneado. results.json e inventory.csv conservan cada comprobación."
 }
