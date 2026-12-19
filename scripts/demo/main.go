@@ -8,8 +8,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/TyronZero/tyrecon/internal/recon"
-	"github.com/TyronZero/tyrecon/internal/report"
+	"github.com/tyzero-security/tyrecon/internal/recon"
+	"github.com/tyzero-security/tyrecon/internal/report"
 )
 
 func main() {

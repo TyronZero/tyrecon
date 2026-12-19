@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/TyronZero/tyrecon/internal/i18n"
-	"github.com/TyronZero/tyrecon/internal/recon"
+	"github.com/tyzero-security/tyrecon/internal/i18n"
+	"github.com/tyzero-security/tyrecon/internal/recon"
 )
 
 // Fixed texts shared by every format.

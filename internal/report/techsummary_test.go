@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/TyronZero/tyrecon/internal/recon"
+	"github.com/tyzero-security/tyrecon/internal/recon"
 )
 
 // noisyResult has 102 assets and 510 web checks: 192 with an i/o timeout (8000, 8888) and 60 Cloudflare 521 (8443).

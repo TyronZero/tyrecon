@@ -7,7 +7,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/TyronZero/tyrecon/internal/i18n"
+	"github.com/tyzero-security/tyrecon/internal/i18n"
 )
 
 // earlyLang picks the language before the command tree is built, because help texts are part of it.

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/TyronZero/tyrecon/internal/i18n"
-	"github.com/TyronZero/tyrecon/internal/recon"
+	"github.com/tyzero-security/tyrecon/internal/i18n"
+	"github.com/tyzero-security/tyrecon/internal/recon"
 )
 
 // A scan with every kind of text the engine writes: findings, limitations, source names, statuses, changes.

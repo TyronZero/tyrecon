@@ -8,7 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/TyronZero/tyrecon/internal/recon"
+	"github.com/tyzero-security/tyrecon/internal/recon"
 )
 
 func TestDecodeResolvesFromNoiseAndKeepsLengthAndSpaces(t *testing.T) {

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/TyronZero/tyrecon/internal/i18n"
-	"github.com/TyronZero/tyrecon/internal/recon"
+	"github.com/tyzero-security/tyrecon/internal/i18n"
+	"github.com/tyzero-security/tyrecon/internal/recon"
 	"golang.org/x/net/publicsuffix"
 )
 

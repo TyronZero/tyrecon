@@ -1,7 +1,7 @@
 package storage
 
 import (
-	"github.com/TyronZero/tyrecon/internal/recon"
+	"github.com/tyzero-security/tyrecon/internal/recon"
 	"os"
 	"runtime"
 	"testing"

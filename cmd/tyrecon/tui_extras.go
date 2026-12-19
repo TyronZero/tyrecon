@@ -2,14 +2,14 @@ package main
 
 import (
 	"fmt"
-	"github.com/TyronZero/tyrecon/internal/i18n"
+	"github.com/tyzero-security/tyrecon/internal/i18n"
 	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/TyronZero/tyrecon/internal/report"
+	"github.com/tyzero-security/tyrecon/internal/report"
 )
 
 // ---- boot reveal: the wordmark appears one row at a time on launch ----
