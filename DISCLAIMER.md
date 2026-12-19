@@ -9,7 +9,7 @@ tyrecon is a reconnaissance tool for security professionals, system owners and r
 - **No liability.** To the maximum extent permitted by law, the authors and contributors are not liable for any claim, damage, loss, legal action or consequence arising from the use or misuse of this software, including use against third parties without permission.
 - **Your responsibility.** You alone are responsible for how you use it, for complying with applicable laws, contracts and the terms of third-party services it queries, and for protecting the reports it creates, which may contain sensitive information.
 - **Third parties.** Public sources (certificate transparency logs, search and DNS services) are queried under their own terms. The authors are not affiliated with them.
-- **Not for abuse.** The tool is not designed for denial of service, intrusion or data theft, and it must not be used for them. Requests are rate-limited and do not scan ports or exploit anything.
+- **Not for abuse.** The tool is not designed for denial of service, intrusion or data theft, and it must not be used for them. Requests are rate-limited and never exploit vulnerabilities; standard scans only perform bounded web, TLS and service-port checks on resolved addresses (use `--sin-puertos` or passive mode to skip port checks).
 
 This notice complements the GNU AGPL-3.0 license (sections 15 and 16 also disclaim warranty and liability). It is not legal advice.
 
@@ -22,6 +22,6 @@ tyrecon es una herramienta de reconocimiento para profesionales de seguridad, pr
 - **Sin responsabilidad.** En la máxima medida que permita la ley, los autores y colaboradores no responden por reclamaciones, daños, pérdidas, acciones legales ni consecuencias derivadas del uso o mal uso de este software, incluido su uso contra terceros sin permiso.
 - **Su responsabilidad.** Usted es el único responsable de cómo lo usa, de cumplir las leyes, contratos y condiciones de los servicios de terceros que consulta, y de proteger los informes que genera, que pueden contener información sensible.
 - **Terceros.** Las fuentes públicas (registros de transparencia de certificados, servicios de búsqueda y DNS) se consultan bajo sus propias condiciones. Los autores no tienen relación con ellas.
-- **No para abuso.** La herramienta no está diseñada para denegación de servicio, intrusión ni robo de datos, y no debe usarse para ello. Las peticiones tienen límite de tasa y no escanea puertos ni explota nada.
+- **No para abuso.** La herramienta no está diseñada para denegación de servicio, intrusión ni robo de datos, y no debe usarse para ello. Las peticiones tienen límite de tasa y nunca explotan vulnerabilidades; los escaneos estándar solo realizan comprobaciones acotadas de web, TLS y puertos de servicio sobre direcciones resueltas (usa `--sin-puertos` o modo pasivo para omitir la comprobación de puertos).
 
 Este aviso complementa la licencia GNU AGPL-3.0 (las secciones 15 y 16 también excluyen garantía y responsabilidad). No constituye asesoría legal.

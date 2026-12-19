@@ -160,7 +160,7 @@ Guarda la versión anterior; para volver atrás: `tyrecon update --rollback`. Tu
 
 ## Estado del proyecto
 
-Versión 0.1.0. Se ha probado a fondo en Linux. En Windows se ha comprobado que compila y que el escaneo, los informes y la actualización funcionan bajo el emulador Wine, pero no en un Windows real todavía. En macOS solo se ha comprobado que compila. Si algo falla en tu sistema, cuéntalo (ver [SECURITY.md](SECURITY.md) para problemas de seguridad y [CONTRIBUTING.md](CONTRIBUTING.md) para el resto).
+Versión 0.2.0 (vista previa). Se ha probado a fondo en Linux. En Windows se ha comprobado que compila y que el escaneo, los informes y la actualización funcionan bajo el emulador Wine, pero no en un Windows real todavía. En macOS solo se ha comprobado que compila. Si algo falla en tu sistema, cuéntalo (ver [SECURITY.md](SECURITY.md) para problemas de seguridad y [CONTRIBUTING.md](CONTRIBUTING.md) para el resto).
 
 ## Más información
 

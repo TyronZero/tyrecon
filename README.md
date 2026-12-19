@@ -160,7 +160,7 @@ It keeps the previous version; to go back: `tyrecon update --rollback`. Your his
 
 ## Project status
 
-Version 0.1.0. It has been tested thoroughly on Linux. On Windows it has been checked to build, and the scan, reports and update work under the Wine emulator, but not on a real Windows yet. On macOS it has only been checked to build. If something fails on your system, tell us (see [SECURITY.md](SECURITY.md) for security problems and [CONTRIBUTING.md](CONTRIBUTING.md) for everything else).
+Version 0.2.0 (preview). It has been tested thoroughly on Linux. On Windows it has been checked to build, and the scan, reports and update work under the Wine emulator, but not on a real Windows yet. On macOS it has only been checked to build. If something fails on your system, tell us (see [SECURITY.md](SECURITY.md) for security problems and [CONTRIBUTING.md](CONTRIBUTING.md) for everything else).
 
 ## More information
 
