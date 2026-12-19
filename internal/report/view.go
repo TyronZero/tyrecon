@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/TyronZero/tyrecon/internal/i18n"
-	"github.com/TyronZero/tyrecon/internal/recon"
+	"github.com/tyzero-security/tyrecon/internal/i18n"
+	"github.com/tyzero-security/tyrecon/internal/recon"
 )
 
 // The three renderers (HTML, PDF, Markdown) draw the same view, so a fact appears once and in the

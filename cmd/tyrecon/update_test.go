@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/TyronZero/tyrecon/internal/recon"
+	"github.com/tyzero-security/tyrecon/internal/recon"
 )
 
 type pkgSpec struct {
@@ -202,7 +202,7 @@ func TestAttestationPinsRepositoryWorkflowAndTag(t *testing.T) {
 	if err := verifyAttestation(archive); err != nil {
 		t.Fatal(err)
 	}
-	want := "attestation\nverify\n" + archive + "\n--repo\nTyronZero/tyrecon\n--signer-workflow\nTyronZero/tyrecon/.github/workflows/release.yml\n--source-ref\nrefs/tags/v0.2.0\n"
+	want := "attestation\nverify\n" + archive + "\n--repo\ntyzero-security/tyrecon\n--signer-workflow\ntyzero-security/tyrecon/.github/workflows/release.yml\n--source-ref\nrefs/tags/v0.2.0\n"
 	if got := content(t, log); got != want {
 		t.Fatalf("unexpected provenance policy:\n%s", got)
 	}

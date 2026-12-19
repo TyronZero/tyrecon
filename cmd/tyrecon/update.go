@@ -11,7 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/TyronZero/tyrecon/internal/i18n"
+	"github.com/tyzero-security/tyrecon/internal/i18n"
 	"io"
 	"os"
 	"os/exec"
@@ -161,8 +161,8 @@ func verifyAttestation(archive string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "gh", "attestation", "verify", archive,
-		"--repo", "TyronZero/tyrecon",
-		"--signer-workflow", "TyronZero/tyrecon/.github/workflows/release.yml",
+		"--repo", "tyzero-security/tyrecon",
+		"--signer-workflow", "tyzero-security/tyrecon/.github/workflows/release.yml",
 		"--source-ref", "refs/tags/v"+version)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("no se pudo verificar la atestación de origen: %w (%s)", err, strings.TrimSpace(string(out)))

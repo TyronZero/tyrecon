@@ -10,7 +10,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/TyronZero/tyrecon/internal/i18n"
+	"github.com/tyzero-security/tyrecon/internal/i18n"
 )
 
 func TestEarlyLangOrder(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"io"
 
-	"github.com/TyronZero/tyrecon/internal/recon"
+	"github.com/tyzero-security/tyrecon/internal/recon"
 )
 
 type jsonlRow struct {

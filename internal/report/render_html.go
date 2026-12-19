@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"fmt"
 
-	"github.com/TyronZero/tyrecon/internal/i18n"
-	"github.com/TyronZero/tyrecon/internal/recon"
+	"github.com/tyzero-security/tyrecon/internal/i18n"
+	"github.com/tyzero-security/tyrecon/internal/recon"
 )
 
 func htmlData(r recon.Result, o Options) ([]byte, error) {

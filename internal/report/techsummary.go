@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/TyronZero/tyrecon/internal/i18n"
-	"github.com/TyronZero/tyrecon/internal/recon"
+	"github.com/tyzero-security/tyrecon/internal/i18n"
+	"github.com/tyzero-security/tyrecon/internal/recon"
 )
 
 // Repetitive technical results (timeouts, refused connections, Cloudflare 52x) are not findings about

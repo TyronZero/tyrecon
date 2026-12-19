@@ -11,10 +11,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/TyronZero/tyrecon/internal/i18n"
-	"github.com/TyronZero/tyrecon/internal/recon"
-	"github.com/TyronZero/tyrecon/internal/report"
-	"github.com/TyronZero/tyrecon/internal/storage"
+	"github.com/tyzero-security/tyrecon/internal/i18n"
+	"github.com/tyzero-security/tyrecon/internal/recon"
+	"github.com/tyzero-security/tyrecon/internal/report"
+	"github.com/tyzero-security/tyrecon/internal/storage"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 )

@@ -30,7 +30,7 @@ You need the package for your system. Its name tells you which one:
 Download the package from the official release. **Before extracting or running it**, verify its origin with [GitHub CLI](https://cli.github.com/) (`gh`):
 
 ```sh
-gh attestation verify FILE --repo TyronZero/tyrecon --signer-workflow TyronZero/tyrecon/.github/workflows/release.yml --source-ref refs/tags/vVERSION
+gh attestation verify FILE --repo tyzero-security/tyrecon --signer-workflow tyzero-security/tyrecon/.github/workflows/release.yml --source-ref refs/tags/vVERSION
 ```
 
 Replace `FILE` with the exact `.tar.gz` or `.zip` filename and `VERSION` with the release version, for example `0.2.0`. If verification fails or no attestation exists, do not install it. `checksums.sha256` detects damaged downloads, but a checksum delivered with the package does not establish who published it. Older packages have no attestation: build from source or verify a hash received through an independent channel.

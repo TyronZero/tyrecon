@@ -1,7 +1,7 @@
 package main
 
 import (
-	"github.com/TyronZero/tyrecon/internal/i18n"
+	"github.com/tyzero-security/tyrecon/internal/i18n"
 	"hash/fnv"
 	"math"
 	"os"

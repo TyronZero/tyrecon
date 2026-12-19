@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/TyronZero/tyrecon/internal/recon"
+	"github.com/tyzero-security/tyrecon/internal/recon"
 )
 
 // Messages as the engine writes them (internal/recon): they must reach the console and the TUI as the first limitation.

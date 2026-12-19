@@ -1,4 +1,4 @@
-module github.com/TyronZero/tyrecon
+module github.com/tyzero-security/tyrecon
 
 go 1.27.4
 

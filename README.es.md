@@ -30,7 +30,7 @@ Necesitas el paquete de tu sistema. Su nombre dice cuál es:
 Descarga el paquete desde la publicación oficial. **Antes de extraerlo o ejecutarlo**, verifica su origen con [GitHub CLI](https://cli.github.com/) (`gh`):
 
 ```sh
-gh attestation verify ARCHIVO --repo TyronZero/tyrecon --signer-workflow TyronZero/tyrecon/.github/workflows/release.yml --source-ref refs/tags/vVERSION
+gh attestation verify ARCHIVO --repo tyzero-security/tyrecon --signer-workflow tyzero-security/tyrecon/.github/workflows/release.yml --source-ref refs/tags/vVERSION
 ```
 
 Sustituye `ARCHIVO` por el nombre exacto del `.tar.gz` o `.zip` y `VERSION` por la versión de la publicación, por ejemplo `0.2.0`. Si la verificación falla o no hay atestación, no instales el paquete. El archivo `checksums.sha256` ayuda a detectar descargas dañadas, pero, si llega junto al paquete, no demuestra quién lo publicó. Las versiones anteriores a este proceso no tienen atestación: compílalas desde el código o verifica una huella recibida por un canal independiente.

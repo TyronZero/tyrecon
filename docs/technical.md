@@ -121,7 +121,7 @@ Start: `Enter` launch, `Esc` quit. Results: `Tab` or `1` `2` `3` switch view (as
 
 ## Updating
 
-There is no update server. By default, `tyrecon update PACKAGE` uses `gh attestation verify` to check the package against `TyronZero/tyrecon`, `.github/workflows/release.yml`, and the version tag derived from the package name. The attestation must verify before the new binary is read or run. The command then checks platform, version and the binary checksum inside the package, runs the new binary once, and swaps it in while keeping `tyrecon.old`. `--dry-run` verifies only; `--rollback` swaps back; `--force` allows an older or equal version but does not bypass provenance verification. `--sha256 HASH` is an offline alternative only when the expected hash came through an independent trusted channel. `--checksums FILE` is an additional integrity check, never proof of origin by itself.
+There is no update server. By default, `tyrecon update PACKAGE` uses `gh attestation verify` to check the package against `tyzero-security/tyrecon`, `.github/workflows/release.yml`, and the version tag derived from the package name. The attestation must verify before the new binary is read or run. The command then checks platform, version and the binary checksum inside the package, runs the new binary once, and swaps it in while keeping `tyrecon.old`. `--dry-run` verifies only; `--rollback` swaps back; `--force` allows an older or equal version but does not bypass provenance verification. `--sha256 HASH` is an offline alternative only when the expected hash came through an independent trusted channel. `--checksums FILE` is an additional integrity check, never proof of origin by itself.
 
 ## Windows
 

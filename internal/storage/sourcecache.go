@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/TyronZero/tyrecon/internal/recon"
+	"github.com/tyzero-security/tyrecon/internal/recon"
 )
 
 // sourceCacheMaxAge bounds how old a cached answer may be to stand in for a source that failed now.

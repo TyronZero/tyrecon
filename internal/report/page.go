@@ -3,8 +3,8 @@ package report
 import (
 	"html/template"
 
-	"github.com/TyronZero/tyrecon/internal/i18n"
-	"github.com/TyronZero/tyrecon/internal/recon"
+	"github.com/tyzero-security/tyrecon/internal/i18n"
+	"github.com/tyzero-security/tyrecon/internal/recon"
 )
 
 // reportCSS is mobile first: tables become stacked cards below 720px (each cell carries its column name in

@@ -14,7 +14,7 @@ import (
 
 	"github.com/phpdave11/gofpdf"
 
-	"github.com/TyronZero/tyrecon/internal/recon"
+	"github.com/tyzero-security/tyrecon/internal/recon"
 )
 
 const edgeIPv6 = "2001:db8:aaaa:bbbb:cccc:dddd:eeee:ffff"
