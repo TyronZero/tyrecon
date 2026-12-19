@@ -1,23 +1,32 @@
 name: Dependabot auto-merge
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize]
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
 permissions:
   contents: write
   pull-requests: write
 jobs:
   enable-automerge:
-    # Only enables GitHub auto-merge: the merge still waits for the required checks (ci-ok).
+    # Only enables GitHub auto-merge after CI passes for Dependabot PRs targeting main.
     if: >-
       vars.TYRECON_AUTOMERGE == 'true' &&
       github.repository == 'tyzero-security/tyrecon' &&
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.event.pull_request.base.ref == 'main' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Enable merge after required checks pass
-        run: gh pr merge --auto --squash "$PR_URL"
+        run: |
+          for num in $PR_NUMBERS; do
+            meta="$(gh pr view "$num" --repo "$REPO" --json author,baseRefName,isCrossRepository --jq '[.author.login, .baseRefName, (.isCrossRepository|tostring)] | join(" ")')"
+            if [ "$meta" = "app/dependabot main false" ] || [ "$meta" = "dependabot[bot] main false" ]; then
+              gh pr merge --auto --squash "$num" --repo "$REPO"
+            fi
+          done
         env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
+          REPO: ${{ github.repository }}
+          PR_NUMBERS: ${{ join(github.event.workflow_run.pull_requests.*.number, ' ') }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

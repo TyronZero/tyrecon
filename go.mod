@@ -1,6 +1,6 @@
 module github.com/tyzero-security/tyrecon
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/charmbracelet/bubbles v1.0.1
@@ -9,9 +9,9 @@ require (
 	github.com/mattn/go-isatty v0.0.24
 	github.com/phpdave11/gofpdf v1.4.3
 	github.com/spf13/cobra v1.10.2
-	golang.org/x/net v0.63.0
-	golang.org/x/sys v0.50.0
-	golang.org/x/text v0.44.0
+	golang.org/x/net v0.65.0
+	golang.org/x/sys v0.51.0
+	golang.org/x/text v0.45.0
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.64.0
 )
